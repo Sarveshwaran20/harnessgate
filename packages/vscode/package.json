@@ -1,0 +1,21 @@
+{
+  "name": "harnessgate-vscode",
+  "displayName": "HarnessGate",
+  "description": "Offline static scanner for AI coding-agent config files",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "main": "./dist/extension.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "node -e \"console.log('VS Code extension tests added in Phase 4')\""
+  },
+  "dependencies": {
+    "@harnessgate/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "typescript": "5.9.3"
+  }
+}

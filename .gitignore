@@ -1,0 +1,10 @@
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+*.vsix
+coverage/
+**/coverage/
+*.tsbuildinfo
+.pnpm-store/
+.DS_Store

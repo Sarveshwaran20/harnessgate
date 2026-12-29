@@ -1,0 +1,27 @@
+{
+  "name": "@harnessgate/cli",
+  "version": "0.1.0",
+  "description": "CLI for HarnessGate offline static scanner for AI coding-agent config files",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "harnessgate": "./dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "node -e \"console.log('CLI tests added in Phase 3')\""
+  },
+  "dependencies": {
+    "@harnessgate/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "typescript": "5.9.3"
+  }
+}
