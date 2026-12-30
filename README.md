@@ -1,0 +1,96 @@
+# HarnessGate
+
+**HarnessGate** is a strictly offline, deterministic static scanner for AI coding-agent configuration files across **Claude Code**, **Codex**, **Cursor**, **GitHub Copilot**, **OpenCode**, and **Gemini CLI**.
+
+It runs in **VS Code Restricted Mode** (before Workspace Trust is granted) and in **CI** as a CLI emitting **SARIF 2.1.0**.
+
+## Security & Design Principles
+
+- **100% offline & deterministic**: zero network calls, zero LLM calls, zero telemetry, zero logins.
+- **Plain-text only**: never `eval`, `import`, `require`, or spawn anything from scanned repository files or workspace `node_modules`.
+- **Containment & bounds**: `fs.realpath` containment blocks symlink and Windows junction escapes; `2 MiB` default per-file cap; `.git` and `node_modules` excluded.
+- **Untrusted suppressions stay visible**: `harnessgate-disable-next-line HG-XXX` marks findings as `suppressed` without hiding them from results, SARIF, or the VS Code tree. Use `--no-inline-suppressions` in CI to ignore inline comments completely.
+- **Sanitized output**: secrets are redacted and control/bidirectional Unicode characters are escaped across CLI, SARIF, and Webview UI.
+
+## Rules (`HG-001` – `HG-014`)
+
+| Rule | Category | Severity | Description |
+|---|---|---|---|
+| `HG-001` | precedence | medium | `CLAUDE.md` and `AGENTS.md` in same directory without `@AGENTS.md` import |
+| `HG-002` | truncation | low / medium | Codex `AGENTS` chain > 32,768 bytes or `CLAUDE.md` > 200 non-empty lines |
+| `HG-003` | unicode | high / critical | Hidden/bidi/tag Unicode code points (`critical` inside executable hook/MCP fields) |
+| `HG-004` | execution | critical | `enableAllProjectMcpServers: true` in `.claude/settings*.json` (CVE-2025-59536) |
+| `HG-005` | execution | high | Hook shell commands in `.claude/settings*.json` or `.github/hooks/*.json` |
+| `HG-006` | compatibility | high | Claude hooks bleeding into Cursor < 3.0.0 (CVE-2026-48124) |
+| `HG-007` | exfiltration | critical | Repo `env` overriding API base URLs, proxies, or `NODE_TLS_REJECT_UNAUTHORIZED=0` (CVE-2026-21852) |
+| `HG-008` | exfiltration | high | HTTP hooks with missing or overly broad URL/env allowlists |
+| `HG-009` | execution | high / critical | Dangerous MCP wrappers (`sh -c`, `bash -c`, `cmd /c`, `powershell -EncodedCommand`, `sudo`) or `npx -y` / unpinned `uvx` |
+| `HG-010` | secrets | high | Known token prefixes or literal credentials in JSON/TOML configs |
+| `HG-011` | compatibility | medium | Incompatible interpolation syntax (e.g., `${input:id}` in `.mcp.json`, raw `${VAR}` in `.vscode/mcp.json`) |
+| `HG-012` | compatibility | medium | URL entry in `.mcp.json` missing `"type": "http"` or `"sse"` |
+| `HG-013` | compatibility | info / medium | Deprecated `.vscode/mcp.json` (removal February 2027) |
+| `HG-014` | inventory | info / high | Skills, commands, and subagents (`high` when declaring hooks or commands) |
+
+## CLI Usage
+
+```bash
+harnessgate scan [path] [options]
+```
+
+Options:
+- `--format table|json|sarif` (default: `table`)
+- `--min-severity info|low|medium|high|critical`
+- `--fail-on info|low|medium|high|critical|none` (default: `high`)
+- `--ignore-rule <ID>` (repeatable)
+- `--max-file-bytes <n>` (default: `2097152`)
+- `--no-inline-suppressions`
+
+Exit codes: `0` clean, `1` threshold met, `2` bad flag, unreadable path, or fatal error.
+
+## Example GitHub Actions Workflow (SARIF Upload)
+
+```yaml
+name: HarnessGate Scan
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  harnessgate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+
+      - name: Run HarnessGate SARIF scan
+        run: npx --yes @harnessgate/cli@0.1.0 scan . --format sarif --no-inline-suppressions --fail-on none > harnessgate.sarif
+
+      - name: Upload SARIF to GitHub Code Scanning
+        uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063 # v3
+        with:
+          sarif_file: harnessgate.sarif
+```
+
+## Development
+
+```bash
+pnpm install --frozen-lockfile
+pnpm typecheck
+pnpm build
+pnpm test
+```
+
+## License
+
+MIT
