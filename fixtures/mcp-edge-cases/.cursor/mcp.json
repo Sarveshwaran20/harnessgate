@@ -1,0 +1,5 @@
+{
+  // Intentionally malformed JSONC fixture for error handling
+  "mcpServers": {
+    "broken": {
+      "command": "node"

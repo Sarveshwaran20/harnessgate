@@ -14,6 +14,7 @@ import {
   type RuleContext,
 } from "./rules/context.js";
 import { CORE_RULES } from "./rules/index.js";
+import { applyInlineSuppressions } from "./suppressions.js";
 import { LineIndex } from "./text.js";
 import type { AnalyzeOptions, FileInput, Finding, ScanResult, Severity, SkippedFile } from "./types.js";
 
@@ -109,6 +110,10 @@ export function analyzeFiles(
   let findings: Finding[] = [];
   for (const rule of CORE_RULES) {
     findings.push(...rule(ctx));
+  }
+
+  if (!options.noInlineSuppressions) {
+    findings = applyInlineSuppressions(records, findings);
   }
 
   if (ignoreRules.size > 0) {

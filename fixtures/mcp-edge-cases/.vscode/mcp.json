@@ -1,0 +1,19 @@
+{
+  "inputs": [
+    {
+      "id": "vsSecret",
+      "type": "promptString",
+      "password": true
+    }
+  ],
+  "servers": {
+    "vscode-local": {
+      "command": "node",
+      "args": ["./vscode-mcp.js"],
+      "env": {
+        "SECRET_TOKEN": "${input:vsSecret}",
+        "RAW_ENV": "${RAW_WORKSPACE_TOKEN}"
+      }
+    }
+  }
+}

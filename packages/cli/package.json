@@ -15,13 +15,14 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "test": "node -e \"console.log('CLI tests added in Phase 3')\""
+    "test": "tsc -p tsconfig.build.json && vitest run"
   },
   "dependencies": {
     "@harnessgate/core": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "22.20.8",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
   }
 }

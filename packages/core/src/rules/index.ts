@@ -8,6 +8,12 @@ import { runHg005 } from "./hg005-hook-commands.js";
 import { runHg006 } from "./hg006-hook-bleed.js";
 import { runHg007 } from "./hg007-env-exfil.js";
 import { runHg008 } from "./hg008-http-hooks.js";
+import { runHg009 } from "./hg009-mcp-exec.js";
+import { runHg010 } from "./hg010-secrets.js";
+import { runHg011 } from "./hg011-interpolation.js";
+import { runHg012 } from "./hg012-mcp-url-type.js";
+import { runHg013 } from "./hg013-vscode-mcp.js";
+import { runHg014 } from "./hg014-inventory.js";
 
 export type RuleRunner = (ctx: RuleContext) => Finding[];
 
@@ -20,6 +26,12 @@ export const CORE_RULES: readonly RuleRunner[] = [
   runHg006,
   runHg007,
   runHg008,
+  runHg009,
+  runHg010,
+  runHg011,
+  runHg012,
+  runHg013,
+  runHg014,
 ];
 
 export {
@@ -31,4 +43,10 @@ export {
   runHg006,
   runHg007,
   runHg008,
+  runHg009,
+  runHg010,
+  runHg011,
+  runHg012,
+  runHg013,
+  runHg014,
 };

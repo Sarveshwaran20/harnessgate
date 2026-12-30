@@ -10,6 +10,19 @@ export {
 export { analyzeFiles } from "./analyzer.js";
 export { buildHarnessGraph } from "./graph.js";
 export {
+  applyInlineSuppressions,
+  extractSuppressionDirectives,
+  type ParsedSuppressionDirective,
+} from "./suppressions.js";
+export {
+  RULE_METADATA,
+  severityToSarifLevel,
+  toSarif,
+  type SarifLevel,
+  type SarifLog,
+  type SarifRuleMetadata,
+} from "./sarif.js";
+export {
   LineIndex,
   countNonEmptyLines,
   escapeControlAndBidiChars,

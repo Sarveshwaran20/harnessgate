@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "unpinned-npx": {
+      "command": "npx",
+      "args": ["-y", "example-mcp.invalid"]
+    },
+    "remote-missing-type": {
+      "url": "https://mcp.example.invalid/rpc"
+    },
+    "bad-auth": {
+      "command": "node",
+      "args": ["./server.js"],
+      "env": {
+        "API_KEY": "sk-ant-fake0000000000000000",
+        "PROMPT_VAL": "${input:userSecret}"
+      }
+    }
+  }
+}
