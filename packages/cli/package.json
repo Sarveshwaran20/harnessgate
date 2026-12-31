@@ -2,7 +2,6 @@
   "name": "@harnessgate/cli",
   "version": "0.1.0",
   "description": "CLI for HarnessGate offline static scanner for AI coding-agent config files",
-  "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

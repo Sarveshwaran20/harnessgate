@@ -90,7 +90,3 @@ pnpm typecheck
 pnpm build
 pnpm test
 ```
-
-## License
-
-MIT
