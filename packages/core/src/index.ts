@@ -13,11 +13,14 @@ export { analyzeFiles, analyzeFilesAsync } from "./analyzer.js";
 export {
   HG015_BGE_MAX_SEQ_LEN,
   getMlSessions,
+  predictCodeFix,
   predictCommandRisk,
   predictPermissionEscalation,
   predictPromptInjection,
   predictSecretObfuscation,
   resolveModelsDir,
+  type CodeFixPrediction,
+  type CodeFixStrategy,
   type MlEngineSessions,
 } from "./ml/engine.js";
 export { OfflineWordPieceTokenizer, type WordPieceBatch } from "./ml/wordpiece.js";
@@ -25,13 +28,17 @@ export {
   HG015_MAX_BYTE_LEN,
   HG017_NUM_NUMERIC_FEATS,
   HG018_NUM_NUMERIC_FEATS,
+  HG020_MAX_BYTE_LEN,
+  HG020_NUM_NUMERIC_FEATS,
   MAX_BYTE_SEQ_LEN,
   encodeUtf8BytesBatch,
   extractHg017NumericFeaturesBatch,
   extractHg018NumericFeaturesBatch,
+  extractHg020NumericFeaturesBatch,
   softmaxRows,
   type Hg017Scaler,
   type Hg018Scaler,
+  type Hg020Scaler,
 } from "./ml/preprocess.js";
 export { buildHarnessGraph } from "./graph.js";
 export {

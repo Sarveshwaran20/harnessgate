@@ -18,6 +18,11 @@ export {
 } from "./cli.js";
 export { applySafeFixes, planSafeFixes, type FixPlanResult, type PlannedFixEdit } from "./fix.js";
 export {
+  applyApprovedAiProposals,
+  generateAiFixProposals,
+  type AiFixProposal,
+} from "./aiFixer.js";
+export {
   getGuardStatus,
   installPreCommitGuard,
   removePreCommitGuard,

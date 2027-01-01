@@ -16,7 +16,7 @@ import {
   type ScanResult,
   type Severity,
 } from "@harnessgate/core";
-import { applySafeFixes, planSafeFixes } from "./fix.js";
+import { applyApprovedAiProposals, generateAiFixProposals } from "./aiFixer.js";
 import { getGuardStatus, installPreCommitGuard, removePreCommitGuard } from "./guard.js";
 import {
   createTheme,
@@ -51,6 +51,7 @@ export interface ParsedScanOptions {
   noInlineSuppressions: boolean;
   disableMl: boolean;
   deep: boolean;
+  withFix: boolean;
   noBanner: boolean;
   noColor: boolean;
 }
@@ -123,6 +124,7 @@ export function getHelpText(noColor = false, noBanner = false): string {
       "",
       "Scan Options:",
       "  --deep, --vibe                          Scan .env, package.json, CI & source code too",
+      "  --fix                                   After scanning, run AI fixer & ask to patch",
       "  --format <table|json|sarif>             Output format (default: table)",
       "  --min-severity <level>                  Display filter: info|low|medium|high|critical",
       "  --fail-on <level|none>                  CI failure threshold (default: high)",
@@ -367,6 +369,7 @@ export function parseCliArgs(argv: string[]): {
   let noInlineSuppressions = false;
   let disableMl = false;
   let deep = false;
+  let withFix = false;
   let noBanner = false;
   let noColor = false;
 
@@ -456,6 +459,13 @@ export function parseCliArgs(argv: string[]): {
         deep = true;
         break;
 
+      case "--fix":
+        if (arg.includes("=")) {
+          throw new CliUsageError("--fix does not take a value.");
+        }
+        withFix = true;
+        break;
+
       case "--no-banner":
         if (arg.includes("=")) {
           throw new CliUsageError("--no-banner does not take a value.");
@@ -487,6 +497,7 @@ export function parseCliArgs(argv: string[]): {
       noInlineSuppressions,
       disableMl,
       deep,
+      withFix,
       noBanner,
       noColor,
     },
@@ -587,6 +598,8 @@ function formatTable(
 
       lines.push(`${badge} ${ruleRendered} ${catRendered}  ${locRendered}${supRendered}`);
       lines.push(`  ${sanitizeText(f.message)}`);
+      const whyLabel = theme.enabled ? `${theme.aqua}Why:${theme.reset}      ` : "Why:     ";
+      lines.push(`  ${whyLabel} ${sanitizeText(f.rationale)}`);
       if (f.evidence) {
         const evLabel = theme.enabled ? `${theme.dim}Evidence:${theme.reset}` : "Evidence:";
         lines.push(`  ${evLabel} ${sanitizeText(f.evidence)}`);
@@ -710,6 +723,9 @@ async function runDoctor(opts: ParsedDoctorOptions, io: CliIo): Promise<number> 
     "hg017-scaler.json",
     "hg018-permission-escalation.onnx",
     "hg018-scaler.json",
+    "hg020-code-fixer.onnx",
+    "hg020-scaler.json",
+    "hg020-classes.json",
   ];
 
   const artifacts = artifactNames.map((name) => {
@@ -769,8 +785,8 @@ async function runDoctor(opts: ParsedDoctorOptions, io: CliIo): Promise<number> 
 
   const envRows = [
     `Node Runtime: ${process.version} (${process.platform}/${process.arch})`,
-    `Rule Engine:  ${ruleCount} rules (HG-001..HG-014 + HG-019 static, HG-015..HG-018 ONNX-ML)`,
-    `ONNX Runtime: ${statusTag}${onnxReady ? ` (4 sessions loaded in ${loadMs.toFixed(1)} ms)` : ` (${onnxError ?? "unavailable"})`}`,
+    `Rule Engine:  ${ruleCount} rules (HG-001..HG-014 + HG-019 static, HG-015..HG-018 ONNX-ML + HG-020 AI Fixer)`,
+    `ONNX Runtime: ${statusTag}${onnxReady ? ` (5 sessions loaded in ${loadMs.toFixed(1)} ms)` : ` (${onnxError ?? "unavailable"})`}`,
     `Models Dir:   ${modelsDir}`,
   ];
   out.push(renderBoxSection("HarnessGate Doctor", envRows, theme));
@@ -835,14 +851,23 @@ async function runInteractiveWizard(
   switch (choice) {
     case "1": {
       const target = (await ask("Enter repository/folder path to scan [.]: ")).trim() || ".";
-      const mlAnswer = (await ask("Enable offline ONNX ML models HG-015..HG-018? [Y/n]: "))
+      const mlAnswer = (await ask("Enable local ML models? [Y/n]: "))
         .trim()
         .toLowerCase();
       const extraFlags = mlAnswer === "n" || mlAnswer === "no" ? ["--no-ml"] : [];
-      return runCli(
+      const scanExit = await runCli(
         ["scan", target, "--deep", "--fail-on", "none", ...extraFlags, ...flagArgs],
         io,
       );
+      if (scanExit === 0 || scanExit === 1) {
+        const fixAns = (await ask("Run offline AI fixer & ask permission to patch issues? [Y/n]: "))
+          .trim()
+          .toLowerCase();
+        if (fixAns !== "n" && fixAns !== "no") {
+          return runCli(["fix", target, "--deep", ...flagArgs], io);
+        }
+      }
+      return scanExit;
     }
     case "2":
       return runCli(
@@ -855,12 +880,8 @@ async function runInteractiveWizard(
         io,
       );
     case "4": {
-      const target = (await ask("Enter repository/folder path to harden/fix [.]: ")).trim() || ".";
-      const applyAns = (await ask("Apply changes to disk or dry-run preview? [apply/dry-run]: "))
-        .trim()
-        .toLowerCase();
-      const applyFlag = applyAns === "apply" || applyAns === "yes" || applyAns === "y" ? ["--apply"] : [];
-      return runCli(["fix", target, "--deep", ...applyFlag, ...flagArgs], io);
+      const target = (await ask("Enter repository/folder path to scan & AI-fix [.]: ")).trim() || ".";
+      return runCli(["fix", target, "--deep", ...flagArgs], io);
     }
     case "5": {
       const target = (await ask("Enter git repo path for pre-commit guard [.]: ")).trim() || ".";
@@ -921,57 +942,181 @@ export async function runCli(
     return runDoctor(parsed.doctorOptions!, io);
   }
 
-  if (parsed.action === "fix") {
-    const fOpts = parsed.fixOptions!;
-    const theme = createTheme(fOpts.noColor);
-    let plan;
-    try {
-      plan = planSafeFixes(fOpts.targetPath, {
-        maxFileBytes: fOpts.maxFileBytes,
-        deep: fOpts.deep,
-      });
-    } catch (err) {
-      io.stderr(`Fatal error: ${sanitizeText(err instanceof Error ? err.message : String(err))}`);
-      return 2;
+async function collectAndScanTarget(
+  targetPath: string,
+  options: { maxFileBytes: number; deep: boolean; ignoreRules: string[]; noInlineSuppressions: boolean; disableMl: boolean },
+) {
+  let scanMode: "harness" | "project" = options.deep ? "project" : "harness";
+  let autoFallback = false;
+  let collected = collectFiles(targetPath, {
+    maxFileBytes: options.maxFileBytes,
+    mode: scanMode,
+  });
+  if (!options.deep && collected.files.length === 0) {
+    const projectCollected = collectFiles(targetPath, {
+      maxFileBytes: options.maxFileBytes,
+      mode: "project",
+    });
+    if (
+      projectCollected.files.length > 0 ||
+      projectCollected.skippedFiles.length > collected.skippedFiles.length
+    ) {
+      collected = projectCollected;
+      scanMode = "project";
+      autoFallback = true;
     }
+  }
+  const result = await analyzeFilesAsync(collected.files, {
+    maxFileBytes: options.maxFileBytes,
+    ignoreRules: options.ignoreRules,
+    noInlineSuppressions: options.noInlineSuppressions,
+    disableMl: options.disableMl,
+    skippedFiles: collected.skippedFiles,
+    scanMode,
+  });
+  return { collected, result, scanMode, autoFallback };
+}
 
-    const out: string[] = [];
-    if (!fOpts.noBanner) {
-      out.push(renderLogoBanner(CLI_VERSION, theme));
-      out.push("");
-    }
+async function runAiFixWorkflow(
+  fOpts: ParsedFixOptions,
+  io: CliIo,
+  interactiveTty: boolean,
+): Promise<number> {
+  const theme = createTheme(fOpts.noColor);
+  const out: string[] = [];
+  if (!fOpts.noBanner) {
+    io.stdout(renderLogoBanner(CLI_VERSION, theme));
+    io.stdout("");
+  }
 
-    if (plan.edits.length === 0) {
-      out.push(
-        renderBoxSection(
-          "Auto-Fix Report",
-          [`Scanned ${plan.scannedCount} file(s) in ${fOpts.targetPath}: no auto-fixable issues found.`],
-          theme,
-        ),
-      );
-      io.stdout(out.join("\n"));
-      return 0;
-    }
+  let initial;
+  try {
+    initial = await collectAndScanTarget(fOpts.targetPath, {
+      maxFileBytes: fOpts.maxFileBytes,
+      deep: fOpts.deep,
+      ignoreRules: [],
+      noInlineSuppressions: false,
+      disableMl: false,
+    });
+  } catch (err) {
+    io.stderr(`Fatal error: ${sanitizeText(err instanceof Error ? err.message : String(err))}`);
+    return 2;
+  }
 
-    const rows: string[] = [];
-    for (const e of plan.edits) {
-      rows.push(`${e.ruleId}  ${e.relativePath}:${e.line} -- ${e.description}`);
-      rows.push(`  - before: ${e.before}`);
-      rows.push(`  + after:  ${e.after}`);
-    }
-
-    if (fOpts.apply) {
-      const written = applySafeFixes(plan);
-      rows.push("");
-      rows.push(`Applied fixes to ${written.length} file(s): ${written.join(", ")}`);
-    } else {
-      rows.push("");
-      rows.push("Dry-run preview only. Re-run with `--apply` to write these changes to disk.");
-    }
-
-    out.push(renderBoxSection(`Auto-Fix Report (${plan.edits.length} change(s))`, rows, theme));
-    io.stdout(out.join("\n"));
+  const activeInitial = initial.result.findings.filter((f) => !f.suppressed);
+  if (activeInitial.length === 0) {
+    io.stdout(
+      renderBoxSection(
+        "AI Security Fixer",
+        [`Scanned ${initial.result.scannedFileCount} file(s) in ${fOpts.targetPath}: no active issues found.`],
+        theme,
+      ),
+    );
     return 0;
+  }
+
+  const proposals = await generateAiFixProposals(fOpts.targetPath, activeInitial);
+  if (proposals.length === 0) {
+    io.stdout(
+      renderBoxSection(
+        "AI Security Fixer",
+        [`Found ${activeInitial.length} issue(s), no file patches generated.`],
+        theme,
+      ),
+    );
+    return 0;
+  }
+
+  const ask = io.prompt ?? defaultPrompt;
+  const approved: typeof proposals = [];
+  let approveAll = fOpts.apply;
+  let aborted = false;
+
+  for (let idx = 0; idx < proposals.length; idx++) {
+    const p = proposals[idx]!;
+    const confStr = `${(p.confidence * 100).toFixed(1)}%`;
+    const rows = [
+      `Issue:       [${p.finding.ruleId}] ${p.relativePath}:${p.line} (${p.finding.severity.toUpperCase()})`,
+      `What failed: ${sanitizeText(p.finding.message)}`,
+      `Explanation: ${p.explanation}`,
+      `AI Model:    hg020-code-fixer -> ${p.strategy} (${confStr} confidence)`,
+      `- before:    ${p.beforeLine.trim()}`,
+      ...(p.afterLine !== undefined
+        ? [`+ after:     ${p.afterLine.trim()}`]
+        : ["+ fix note:  Manual code refactor recommended for this line."]),
+    ];
+    io.stdout(renderBoxSection(`Issue ${idx + 1} of ${proposals.length}`, rows, theme));
+    io.stdout("");
+
+    if (!p.canApply) {
+      continue;
+    }
+
+    if (approveAll) {
+      approved.push(p);
+      continue;
+    }
+
+    if (interactiveTty && !aborted) {
+      const reply = (
+        await ask(`Allow HarnessGate to modify ${p.relativePath}:${p.line}? [y/n/a(ll)/q(uit)]: `)
+      )
+        .trim()
+        .toLowerCase();
+      if (reply === "a" || reply === "all") {
+        approveAll = true;
+        approved.push(p);
+      } else if (reply === "y" || reply === "yes") {
+        approved.push(p);
+      } else if (reply === "q" || reply === "quit") {
+        aborted = true;
+      }
+    }
+  }
+
+  if (approved.length === 0) {
+    const msg =
+      interactiveTty && !fOpts.apply
+        ? "No changes written (permission not granted). Your files were left untouched."
+        : "Dry-run preview only. Run interactively or pass --apply to grant permission and write fixes.";
+    io.stdout(renderBoxSection("AI Fix Summary", [msg], theme));
+    return 0;
+  }
+
+  const modifiedFiles = applyApprovedAiProposals(fOpts.targetPath, approved);
+  const verified = await collectAndScanTarget(fOpts.targetPath, {
+    maxFileBytes: fOpts.maxFileBytes,
+    deep: fOpts.deep,
+    ignoreRules: [],
+    noInlineSuppressions: false,
+    disableMl: false,
+  });
+
+  const beforeCount = activeInitial.length;
+  const afterCount = verified.result.findings.filter((f) => !f.suppressed).length;
+  const statusStr =
+    afterCount === 0
+      ? theme.enabled
+        ? `${theme.bgGreen} CLEAN ${theme.reset}`
+        : "CLEAN"
+      : `${afterCount} remaining issue(s)`;
+
+  const liveRows = [
+    `Modified files (${modifiedFiles.length}): ${modifiedFiles.join(", ")}`,
+    `Before fixes:   ${beforeCount} active issue(s)`,
+    `Live Re-Scan:   ${afterCount} active issue(s)  [${statusStr}]`,
+  ];
+  for (const rem of verified.result.findings.filter((f) => !f.suppressed).slice(0, 5)) {
+    liveRows.push(`  - [${rem.ruleId}] ${rem.location.file}:${rem.location.line} -- ${sanitizeText(rem.message)}`);
+  }
+
+  io.stdout(renderBoxSection("Applied Fixes & Live Verification Re-Scan", liveRows, theme));
+  void out;
+  return 0;
+}
+
+  if (parsed.action === "fix") {
+    return runAiFixWorkflow(parsed.fixOptions!, io, interactiveTty);
   }
 
   if (parsed.action === "guard") {
@@ -1175,6 +1320,23 @@ export async function runCli(
         ),
       );
       break;
+  }
+
+  if (opts.withFix && opts.format === "table" && result.findings.some((f) => !f.suppressed)) {
+    io.stdout("");
+    await runAiFixWorkflow(
+      {
+        targetPath: opts.targetPath,
+        apply: false,
+        deep: scanMode === "project",
+        maxFileBytes: opts.maxFileBytes,
+        noBanner: true,
+        noColor: opts.noColor,
+      },
+      io,
+      interactiveTty,
+    );
+    return 0;
   }
 
   if (opts.failOn === "none") {

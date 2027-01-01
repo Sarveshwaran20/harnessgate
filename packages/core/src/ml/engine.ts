@@ -6,17 +6,44 @@ import type * as OrtNamespace from "onnxruntime-node";
 import {
   HG017_NUM_NUMERIC_FEATS,
   HG018_NUM_NUMERIC_FEATS,
+  HG020_MAX_BYTE_LEN,
+  HG020_NUM_NUMERIC_FEATS,
   MAX_BYTE_SEQ_LEN,
   encodeUtf8BytesBatch,
   extractHg017NumericFeaturesBatch,
   extractHg018NumericFeaturesBatch,
+  extractHg020NumericFeaturesBatch,
   softmaxRows,
   type Hg017Scaler,
   type Hg018Scaler,
+  type Hg020Scaler,
 } from "./preprocess.js";
 import { OfflineWordPieceTokenizer } from "./wordpiece.js";
 
 export const HG015_BGE_MAX_SEQ_LEN = 96;
+
+export type CodeFixStrategy =
+  | "manual_review"
+  | "fix_innerhtml_to_textcontent"
+  | "fix_eval_to_safe_parse"
+  | "fix_shell_exec_to_array"
+  | "fix_unsafe_deserialization"
+  | "fix_restore_tls"
+  | "fix_sql_to_parameterized"
+  | "fix_secret_to_env_lookup"
+  | "fix_db_uri_to_env"
+  | "fix_cors_to_allowlist"
+  | "fix_strip_unicode"
+  | "fix_harden_mcp"
+  | "fix_harden_sandbox"
+  | "fix_protect_dotenv";
+
+export interface CodeFixPrediction {
+  strategy: CodeFixStrategy;
+  strategyIndex: number;
+  confidence: number;
+  probs: number[];
+}
 
 export interface MlEngineSessions {
   ort: typeof OrtNamespace;
@@ -24,16 +51,22 @@ export interface MlEngineSessions {
   hg016: OrtNamespace.InferenceSession;
   hg017: OrtNamespace.InferenceSession;
   hg018: OrtNamespace.InferenceSession;
+  hg020: OrtNamespace.InferenceSession;
   tokenizer: OfflineWordPieceTokenizer;
   scaler: Hg017Scaler;
   hg018Scaler: Hg018Scaler;
+  hg020Scaler: Hg020Scaler;
+  hg020Classes: CodeFixStrategy[];
 }
 
 function getCurrentModuleDir(): string {
+  if (typeof import.meta?.url === "string" && import.meta.url.startsWith("file:")) {
+    return path.dirname(fileURLToPath(import.meta.url));
+  }
   if (typeof __dirname === "string") {
     return __dirname;
   }
-  return path.dirname(fileURLToPath(import.meta.url));
+  return process.cwd();
 }
 
 export function resolveModelsDir(overrideDir?: string): string {
@@ -54,7 +87,10 @@ export function resolveModelsDir(overrideDir?: string): string {
       fs.existsSync(path.join(dir, "hg017-secret-obfuscation.onnx")) &&
       fs.existsSync(path.join(dir, "hg017-scaler.json")) &&
       fs.existsSync(path.join(dir, "hg018-permission-escalation.onnx")) &&
-      fs.existsSync(path.join(dir, "hg018-scaler.json"))
+      fs.existsSync(path.join(dir, "hg018-scaler.json")) &&
+      fs.existsSync(path.join(dir, "hg020-code-fixer.onnx")) &&
+      fs.existsSync(path.join(dir, "hg020-scaler.json")) &&
+      fs.existsSync(path.join(dir, "hg020-classes.json"))
     ) {
       return dir;
     }
@@ -105,7 +141,7 @@ export function getMlSessions(modelsDirOverride?: string): Promise<MlEngineSessi
       logSeverityLevel: 3,
     };
 
-    const [hg015, hg016, hg017, hg018] = await Promise.all([
+    const [hg015, hg016, hg017, hg018, hg020] = await Promise.all([
       ort.InferenceSession.create(
         path.join(modelsDir, "hg015-prompt-injection.onnx"),
         sessionOpts,
@@ -122,6 +158,10 @@ export function getMlSessions(modelsDirOverride?: string): Promise<MlEngineSessi
         path.join(modelsDir, "hg018-permission-escalation.onnx"),
         sessionOpts,
       ),
+      ort.InferenceSession.create(
+        path.join(modelsDir, "hg020-code-fixer.onnx"),
+        sessionOpts,
+      ),
     ]);
 
     const tokenizer = new OfflineWordPieceTokenizer(
@@ -136,7 +176,27 @@ export function getMlSessions(modelsDirOverride?: string): Promise<MlEngineSessi
       fs.readFileSync(path.join(modelsDir, "hg018-scaler.json"), "utf8"),
     ) as Hg018Scaler;
 
-    return { ort, hg015, hg016, hg017, hg018, tokenizer, scaler, hg018Scaler };
+    const hg020Scaler = JSON.parse(
+      fs.readFileSync(path.join(modelsDir, "hg020-scaler.json"), "utf8"),
+    ) as Hg020Scaler;
+
+    const hg020Classes = JSON.parse(
+      fs.readFileSync(path.join(modelsDir, "hg020-classes.json"), "utf8"),
+    ) as CodeFixStrategy[];
+
+    return {
+      ort,
+      hg015,
+      hg016,
+      hg017,
+      hg018,
+      hg020,
+      tokenizer,
+      scaler,
+      hg018Scaler,
+      hg020Scaler,
+      hg020Classes,
+    };
   })();
 
   sessionCache.set(modelsDir, loading);
@@ -198,4 +258,35 @@ export async function predictPermissionEscalation(
   const outputs = await hg018.run({ byte_ids: byteTensor, num_feats: featTensor });
   const logits = outputs.logits?.data as Float32Array;
   return softmaxRows(logits, 3);
+}
+
+export async function predictCodeFix(
+  snippets: readonly string[],
+  modelsDirOverride?: string,
+): Promise<CodeFixPrediction[]> {
+  if (snippets.length === 0) return [];
+  const { ort, hg020, hg020Scaler, hg020Classes } = await getMlSessions(modelsDirOverride);
+  const bytes = encodeUtf8BytesBatch(snippets, HG020_MAX_BYTE_LEN);
+  const feats = extractHg020NumericFeaturesBatch(snippets, hg020Scaler);
+  const byteTensor = new ort.Tensor("int64", bytes, [snippets.length, HG020_MAX_BYTE_LEN]);
+  const featTensor = new ort.Tensor("float32", feats, [snippets.length, HG020_NUM_NUMERIC_FEATS]);
+  const outputs = await hg020.run({ byte_ids: byteTensor, num_feats: featTensor });
+  const logits = outputs.logits?.data as Float32Array;
+  const rows = softmaxRows(logits, hg020Classes.length);
+  return rows.map((probs) => {
+    let bestIdx = 0;
+    let bestProb = probs[0] ?? 0;
+    for (let c = 1; c < probs.length; c++) {
+      if ((probs[c] ?? 0) > bestProb) {
+        bestProb = probs[c] ?? 0;
+        bestIdx = c;
+      }
+    }
+    return {
+      strategy: hg020Classes[bestIdx] ?? "manual_review",
+      strategyIndex: bestIdx,
+      confidence: bestProb,
+      probs,
+    };
+  });
 }

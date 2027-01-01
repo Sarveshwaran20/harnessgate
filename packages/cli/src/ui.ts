@@ -93,7 +93,7 @@ export function renderLogoBanner(version: string, theme: AnsiTheme): string {
     { text: boxLine(" ██║  ██║██║  ██║██║  ██║██║ ╚████║███████╗███████║███████║    \\/    "), kind: "g3" },
     { text: boxLine(" ╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═══╝╚══════╝╚══════╝╚══════╝          "), kind: "g4" },
     { text: boxLine("  ██████╗  █████╗ ████████╗███████╗    Offline code & config scanner"), kind: "g4" },
-    { text: boxLine(" ██╔════╝ ██╔══██╗╚══██╔══╝██╔════╝    19 checks, 4 local ML models"), kind: "g5" },
+    { text: boxLine(" ██╔════╝ ██╔══██╗╚══██╔══╝██╔════╝    19 checks, 5 local ML models"), kind: "g5" },
     { text: boxLine(` ██║  ███╗███████║   ██║   █████╗      Version ${version}`), kind: "g5" },
     { text: boxLine(" ██║   ██║██╔══██║   ██║   ██╔══╝      Runs locally, no network calls"), kind: "g6" },
     { text: boxLine(" ╚██████╔╝██║  ██║   ██║   ███████╗"), kind: "g6" },

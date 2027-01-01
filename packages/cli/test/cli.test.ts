@@ -159,8 +159,8 @@ describe("harnessgate CLI", () => {
     const docTable = await captureCli(["doctor", "--no-color"]);
     expect(docTable.code).toBe(0);
     expect(docTable.stdout).toContain("HarnessGate Doctor");
-    expect(docTable.stdout).toContain("4 sessions loaded");
-    expect(docTable.stdout).toContain("hg018-permission-escalation.onnx");
+    expect(docTable.stdout).toContain("5 sessions loaded");
+    expect(docTable.stdout).toContain("hg020-code-fixer.onnx");
 
     const docJson = await captureCli(["doctor", "--format", "json"]);
     expect(docJson.code).toBe(0);
@@ -170,7 +170,7 @@ describe("harnessgate CLI", () => {
   });
 
   it("supports interactive wizard prompting which repo to scan", async () => {
-    const answers = ["1", path.join(FIXTURES_DIR, "benign-monorepo"), "y"];
+    const answers = ["1", path.join(FIXTURES_DIR, "benign-monorepo"), "y", "n"];
     const stdout: string[] = [];
     const stderr: string[] = [];
     const code = await runCli([], {
@@ -222,16 +222,58 @@ describe("harnessgate CLI", () => {
     const dryRun = await captureCli(["fix", tmp, "--no-banner", "--no-color"]);
     expect(dryRun.code).toBe(0);
     expect(dryRun.stdout).toContain("Dry-run preview only");
+    expect(dryRun.stdout).toContain("Explanation:");
+    expect(dryRun.stdout).toContain("hg020-code-fixer");
     expect(fs.readFileSync(path.join(tmp, ".codex", "config.toml"), "utf8")).toContain("danger-full-access");
 
     const applied = await captureCli(["fix", tmp, "--apply", "--no-banner", "--no-color"]);
     expect(applied.code).toBe(0);
-    expect(applied.stdout).toContain("Applied fixes");
+    expect(applied.stdout).toContain("Applied Fixes & Live Verification Re-Scan");
+    expect(applied.stdout).toContain("CLEAN");
     expect(fs.readFileSync(path.join(tmp, ".claude", "settings.json"), "utf8")).toContain(
       '"enableAllProjectMcpServers": false',
     );
     expect(fs.readFileSync(path.join(tmp, ".codex", "config.toml"), "utf8")).toContain("workspace-write");
     expect(fs.readFileSync(path.join(tmp, "CLAUDE.md"), "utf8")).toBe("Cleanhidden text\n");
+  });
+
+  it("asks user permission before modifying code and runs live re-scan after approval", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hg-perm-fix-"));
+    tempDirs.push(tmp);
+    fs.writeFileSync(
+      path.join(tmp, "script.js"),
+      'if (outputDisplay) outputDisplay.innerHTML = "";\nstatusDiv.innerHTML = `SYS.HUNGER: <span>${spriteHunger}%</span>`;\n',
+    );
+
+    const denyStdout: string[] = [];
+    const denyCode = await runCli(["fix", tmp, "--deep", "--no-banner", "--no-color"], {
+      stdout: (s) => denyStdout.push(s),
+      stderr: () => {},
+      isInteractiveTty: true,
+      prompt: async () => "n",
+    });
+    expect(denyCode).toBe(0);
+    expect(denyStdout.join("\n")).toContain("permission not granted");
+    expect(fs.readFileSync(path.join(tmp, "script.js"), "utf8")).toContain("innerHTML");
+
+    const answers = ["a"];
+    const approveStdout: string[] = [];
+    const approveCode = await runCli(["fix", tmp, "--deep", "--no-banner", "--no-color"], {
+      stdout: (s) => approveStdout.push(s),
+      stderr: () => {},
+      isInteractiveTty: true,
+      prompt: async () => answers.shift() ?? "y",
+    });
+    expect(approveCode).toBe(0);
+    const out = approveStdout.join("\n");
+    expect(out).toContain("Explanation:");
+    expect(out).toContain("hg020-code-fixer");
+    expect(out).toContain("Applied Fixes & Live Verification Re-Scan");
+    expect(out).toContain("0 active issue(s)");
+    expect(out).toContain("CLEAN");
+    const fixedJs = fs.readFileSync(path.join(tmp, "script.js"), "utf8");
+    expect(fixedJs).toContain('outputDisplay.textContent = ""');
+    expect(fixedJs).toContain("statusDiv.textContent = `SYS.HUNGER: ${spriteHunger}%`");
   });
 
   it("installs, checks, and uninstalls git pre-commit guard cleanly", async () => {

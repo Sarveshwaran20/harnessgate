@@ -2,6 +2,8 @@ export const HG015_MAX_BYTE_LEN = 256;
 export const MAX_BYTE_SEQ_LEN = 192;
 export const HG017_NUM_NUMERIC_FEATS = 15;
 export const HG018_NUM_NUMERIC_FEATS = 14;
+export const HG020_MAX_BYTE_LEN = 224;
+export const HG020_NUM_NUMERIC_FEATS = 16;
 
 const KNOWN_PREFIX_RE =
   /(sk-ant-|sk-proj-|gh[pousr]_|github_pat_|glpat-|xox[baprs]-|AKIA|AIza|Bearer\s+[A-Za-z0-9._~+/=-]{10,})/;
@@ -19,6 +21,7 @@ export interface Hg017Scaler {
 }
 
 export type Hg018Scaler = Hg017Scaler;
+export type Hg020Scaler = Hg017Scaler;
 
 /**
  * Encodes UTF-8 byte sequences up to maxLen with +1 offset (0 reserved for padding).
@@ -209,6 +212,83 @@ export function extractHg018NumericFeaturesBatch(
 
     const base = row * HG018_NUM_NUMERIC_FEATS;
     for (let k = 0; k < HG018_NUM_NUMERIC_FEATS; k++) {
+      const mean = scaler.mean[k] ?? 0;
+      const scale = scaler.scale[k] || 1;
+      out[base + k] = (raw[k]! - mean) / scale;
+    }
+  }
+
+  return out;
+}
+
+const HG020_INNER_HTML_RE = /\.innerHTML\b/i;
+const HG020_EVAL_FN_RE = /\b(?:eval|exec)\s*\(|new\s+Function\s*\(/;
+const HG020_SHELL_EXEC_RE =
+  /\b(?:os\.system|execSync|exec\s*\(|subprocess\.(?:run|Popen)|shell\s*[:=]\s*true|sh\s+-c|bash\s+-c|curl\s+-fsSL)/i;
+const HG020_DESER_RE = /\b(?:yaml\.load|pickle\.loads?)\b/;
+const HG020_TLS_BAD_RE =
+  /(?:rejectUnauthorized\s*:\s*false|NODE_TLS_REJECT_UNAUTHORIZED\s*[:=]\s*["']?0\b|\bverify\s*=\s*False\b)/;
+const HG020_SQL_INTERP_RE = /(?:SELECT|INSERT|UPDATE|DELETE)\b.*(?:\$\{|\{)/i;
+const HG020_SECRET_BAD_RE =
+  /(?:\b(?:JWT_SECRET|AUTH_SECRET|SECRET_KEY|API_KEY|OPENAI_API_KEY|ANTHROPIC_API_KEY|GITHUB_TOKEN)\b.*(?:sk-proj-|sk-ant-|ghp_|AIza|\|\||\?\?|=["']))|(?:sk-proj-|sk-ant-|ghp_|AIza)/i;
+const HG020_DB_URI_RE =
+  /(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis):\/\/[^/\s:]+:[^/\s@]+@/i;
+const HG020_CORS_STAR_RE =
+  /(?:origin\s*:\s*["']\*["']|allow_origins\s*=\s*\[\s*["']\*["']|Access-Control-Allow-Origin.*\*)/i;
+const HG020_MCP_AUTO_RE = /(?:enableAllProjectMcpServers\s*["']?\s*:\s*true|\bnpx\s+-y\b|\buvx\s+)/i;
+const HG020_SANDBOX_BAD_RE =
+  /(?:danger-full-access|approval_policy\s*=\s*["']?never\b|dangerouslySkipPermissions\s*["']?\s*:\s*true|bypassPermissions\s*["']?\s*:\s*true|Bash\s*\(\s*\*\s*\))/i;
+const HG020_DOTENV_CTX_RE = /\.env(?:\.local)?\b.*(?:gitignore|ignore|missing)/i;
+const HG020_SAFE_GUARD_RE =
+  /(?:textContent|safe_load|json\.loads|shell=False|execFile|verify=True|NODE_TLS_REJECT_UNAUTHORIZED["']?\s*[:=]\s*["']?1\b|workspace-write|on-request|\$\{env:)/i;
+const HG020_PY_SYNTAX_RE = /(?:subprocess\.|os\.system|yaml\.|pickle\.|cursor\.|def |allow_origins)/;
+
+function hasUnsafeUnicode(t: string): boolean {
+  for (const ch of t) {
+    const cp = ch.codePointAt(0)!;
+    if (
+      (cp >= 0x202a && cp <= 0x202e) ||
+      (cp >= 0x2066 && cp <= 0x2069) ||
+      (cp >= 0x200b && cp <= 0x200f) ||
+      cp === 0x2060 ||
+      cp === 0x00ad ||
+      (cp >= 0xe0000 && cp <= 0xe007f)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function extractHg020NumericFeaturesBatch(
+  texts: readonly string[],
+  scaler: Hg020Scaler,
+): Float32Array {
+  const out = new Float32Array(texts.length * HG020_NUM_NUMERIC_FEATS);
+
+  for (let row = 0; row < texts.length; row++) {
+    const t = texts[row]!;
+    const raw = [
+      t.length,
+      HG020_INNER_HTML_RE.test(t) ? 1 : 0,
+      HG020_EVAL_FN_RE.test(t) ? 1 : 0,
+      HG020_SHELL_EXEC_RE.test(t) ? 1 : 0,
+      HG020_DESER_RE.test(t) ? 1 : 0,
+      HG020_TLS_BAD_RE.test(t) ? 1 : 0,
+      HG020_SQL_INTERP_RE.test(t) ? 1 : 0,
+      HG020_SECRET_BAD_RE.test(t) ? 1 : 0,
+      HG020_DB_URI_RE.test(t) ? 1 : 0,
+      HG020_CORS_STAR_RE.test(t) ? 1 : 0,
+      hasUnsafeUnicode(t) ? 1 : 0,
+      HG020_MCP_AUTO_RE.test(t) ? 1 : 0,
+      HG020_SANDBOX_BAD_RE.test(t) ? 1 : 0,
+      HG020_DOTENV_CTX_RE.test(t) ? 1 : 0,
+      HG020_SAFE_GUARD_RE.test(t) ? 1 : 0,
+      HG020_PY_SYNTAX_RE.test(t) ? 1 : 0,
+    ];
+
+    const base = row * HG020_NUM_NUMERIC_FEATS;
+    for (let k = 0; k < HG020_NUM_NUMERIC_FEATS; k++) {
       const mean = scaler.mean[k] ?? 0;
       const scale = scaler.scale[k] || 1;
       out[base + k] = (raw[k]! - mean) / scale;

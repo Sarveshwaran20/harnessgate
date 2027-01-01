@@ -1,7 +1,7 @@
-# HarnessGate ML & DL Pipelines (4 Phases)
+# HarnessGate ML & DL Pipelines (5 Phases)
 
-This directory contains offline, reproducible ML/DL training pipelines across 4 phase folders.
-The exported INT8 / FP32 ONNX models power optional-to-disable (`--no-ml` / `harnessgate.enableMl`) static rules `HG-015`..`HG-018` inside `@harnessgate/core`.
+This directory contains offline, reproducible ML/DL training pipelines across 5 phase folders.
+The exported INT8 / FP32 ONNX models power offline scanner rules `HG-015`..`HG-018` and the offline AI Code Fixer (`hg020-code-fixer.onnx`).
 
 ## Phases
 
@@ -21,6 +21,10 @@ The exported INT8 / FP32 ONNX models power optional-to-disable (`--no-ml` / `har
    - Model 1: `CatBoost 1.2.10` Multiclass (`text_features` + permission AST signals)
    - Model 2: `XGBoost 3.5` Hist GBDT (SVD-64 char n-grams + permission scope features)
    - Model 3 (**Production ONNX**): PyTorch `RoPE` + `RMSNorm` + `SwiGLU` 2-Layer Permission Transformer Fusion (`model3_pytorch_rope_transformer/model.onnx` -> `packages/core/models/hg018-permission-escalation.onnx` + `hg018-scaler.json`)
+5. **`phase5_code_fixer/`** (`hg020-code-fixer.onnx`) — Offline AI Code-Fixer & Security Advisor (14 repair classes across JS/TS/HTML/Python/Bash/JSON/TOML/.env):
+   - Model 1: `CatBoost 1.2.10` MultiClass Fix-Strategy Classifier
+   - Model 2: `LightGBM 4.7` MultiClass GBDT (`SVD-80` char n-grams + AST signals)
+   - Model 3 (**Production ONNX**): PyTorch 3-Layer `RoPE` + `RMSNorm` + `SwiGLU` Multi-Scale Code-Fixer Transformer (`model3_pytorch_rope_code_fixer/model.onnx` -> `packages/core/models/hg020-code-fixer.onnx`, `hg020-scaler.json`, `hg020-classes.json`)
 
 ## Running
 
@@ -29,4 +33,5 @@ ml-experiments/.venv/bin/python ml-experiments/phase1_prompt_injection/train.py
 ml-experiments/.venv/bin/python ml-experiments/phase2_command_risk/train.py
 ml-experiments/.venv/bin/python ml-experiments/phase3_secret_obfuscation/train.py
 ml-experiments/.venv/bin/python ml-experiments/phase4_permission_escalation/train.py
+ml-experiments/.venv/bin/python ml-experiments/phase5_code_fixer/train.py
 ```

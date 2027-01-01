@@ -1,0 +1,16 @@
+[
+  "manual_review",
+  "fix_innerhtml_to_textcontent",
+  "fix_eval_to_safe_parse",
+  "fix_shell_exec_to_array",
+  "fix_unsafe_deserialization",
+  "fix_restore_tls",
+  "fix_sql_to_parameterized",
+  "fix_secret_to_env_lookup",
+  "fix_db_uri_to_env",
+  "fix_cors_to_allowlist",
+  "fix_strip_unicode",
+  "fix_harden_mcp",
+  "fix_harden_sandbox",
+  "fix_protect_dotenv"
+]
