@@ -12,3 +12,4 @@ ml-experiments/.venv/
 ml-experiments/**/data/*.jsonl
 **/__pycache__/
 *.pyc
+catboost_info/

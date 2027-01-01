@@ -1,22 +1,22 @@
-# HarnessGate ML & DL Experiments (3 Phases)
+# HarnessGate ML & DL Pipelines (3 Phases)
 
-This directory contains isolated, offline ML/DL training pipelines across 3 separate phase folders.
-It does **not** alter the deterministic `packages/core`, `packages/cli`, or `packages/vscode` v0.1.0 scanner.
+This directory contains offline, reproducible ML/DL training pipelines across 3 phase folders.
+The exported INT8 / FP32 ONNX models power optional-to-disable (`--no-ml` / `harnessgate.enableMl`) static rules `HG-015`..`HG-017` inside `@harnessgate/core`.
 
 ## Phases
 
-1. **`phase1_prompt_injection/`** — Malicious / prompt-injection prose vs benign instructions (including hard-negative defensive security docs):
-   - Model 1: Word+Char TF-IDF + Calibrated LinearSVC (`scikit-learn`)
-   - Model 2: SVD Semantic + Lexical/Unicode Features + LightGBM GBDT (`lightgbm`)
-   - Model 3: Pre-Norm Multi-Head Self-Attention Transformer Encoder (`torch` + verified `.onnx`)
-2. **`phase2_command_risk/`** — Shell, hook & MCP command risk classification (`benign`, `risky_supply_chain`, `malicious_exec`):
-   - Model 1: Multi-granularity Char+Token TF-IDF + Multinomial Logistic Regression (`scikit-learn`)
-   - Model 2: Command-AST Feature Engineering + SVD + XGBoost Histogram GBDT (`xgboost`)
-   - Model 3: Multi-Scale Dilated 1D ResNet-CNN with Squeeze-and-Excitation Attention (`torch` + verified `.onnx`)
-3. **`phase3_secret_obfuscation/`** — Credential, env-exfiltration & Unicode/encoded obfuscation detection (`benign`, `hardcoded_secret`, `env_exfil_or_tls_bypass`, `obfuscated_unicode_or_encoded`):
-   - Model 1: Char TF-IDF + Entropy/Structural Features + Calibrated Logistic Ensemble (`scikit-learn`)
-   - Model 2: Entropy + Unicode-Block + URL/Env Structural Features + LightGBM Multiclass (`lightgbm`)
-   - Model 3: Hybrid Character-BiGRU + Multi-Head Attention + Gated Feature Fusion (`torch` + verified `.onnx`)
+1. **`phase1_prompt_injection/`** (`HG-015`) — Malicious / prompt-injection prose vs benign instructions (including hard-negative defensive security docs):
+   - Model 1: `CatBoost 1.2.10` (`text_features` + lexical/Unicode stats)
+   - Model 2: `LightGBM 4.7` (TF-IDF SVD-64 + lexical/Unicode stats)
+   - Model 3 (**Production ONNX**): `BAAI/bge-small-en-v1.5` + `PEFT LoRA` (`r=8, alpha=16`), merged & dynamic-INT8 quantized (`model3_bge_small_lora/model_int8.onnx` -> `packages/core/models/hg015-prompt-injection.onnx` + `hg015-vocab.txt`)
+2. **`phase2_command_risk/`** (`HG-016`) — Shell, hook & MCP command risk classification (`benign`, `risky_supply_chain`, `malicious_exec`):
+   - Model 1: `CatBoost 1.2.10` (`text_features` + command/shell heuristics)
+   - Model 2: `XGBoost 3.5` Hist GBDT (SVD-64 char n-grams + command features)
+   - Model 3 (**Production ONNX**): PyTorch `RoPE` + `RMSNorm` + `SwiGLU` + Multi-Scale Res-SE-CNN (`model3_pytorch_rope_rescnn/model.onnx` -> `packages/core/models/hg016-command-risk.onnx`)
+3. **`phase3_secret_obfuscation/`** (`HG-017`) — Credential, env-exfiltration & Unicode/encoded obfuscation detection (`benign`, `hardcoded_secret`, `env_exfil_or_tls_bypass`, `obfuscated_unicode_or_encoded`):
+   - Model 1: `CatBoost 1.2.10` Multiclass (`text_features` + entropy/Unicode signals)
+   - Model 2: `LightGBM 4.7` Multiclass (SVD-64 char n-grams + entropy/Unicode signals)
+   - Model 3 (**Production ONNX**): PyTorch `RoPE` + `RMSNorm` + `SwiGLU` Gated Fusion (`model3_pytorch_rope_swiglu_fusion/model.onnx` -> `packages/core/models/hg017-secret-obfuscation.onnx` + `hg017-scaler.json`)
 
 ## Running
 

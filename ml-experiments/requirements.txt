@@ -1,4 +1,8 @@
 torch==2.16.0+cpu
+transformers==5.27.1
+peft==0.22.0
+accelerate==1.16.0
+catboost==1.2.10
 scikit-learn==1.10.0
 lightgbm==4.7.0
 xgboost==3.5.0
@@ -8,3 +12,4 @@ onnxruntime==1.32.0
 joblib==1.6.0
 numpy==2.6.0
 scipy==1.18.1
+pandas==3.1.2

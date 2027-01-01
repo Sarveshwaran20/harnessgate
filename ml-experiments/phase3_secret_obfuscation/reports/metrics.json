@@ -10,32 +10,33 @@
       "env_exfil_or_tls_bypass",
       "obfuscated_unicode_or_encoded"
     ],
-    "split_strategy": "GroupShuffleSplit (zero template/group overlap across splits)"
+    "split_strategy": "StratifiedGroupKFold (zero template/group overlap across splits)"
   },
   "models": {
-    "model1_calibrated_char_linear": {
-      "algorithm": "Char TF-IDF (2-5) + Entropy/Unicode Features + Calibrated LogisticRegression",
-      "train_seconds": 6.613,
+    "model1_catboost_text": {
+      "algorithm": "CatBoost 1.2.10 Multiclass Oblivious Trees (Native Text + Entropy/Unicode Signals)",
+      "train_seconds": 10.735,
+      "best_iteration": 599,
       "latency_ms": {
-        "batch_ms": 47.381,
-        "per_sample_ms": 0.0933
+        "batch_ms": 0.71,
+        "per_sample_ms": 0.0014
       },
       "test_metrics": {
-        "accuracy": 0.9980314960629921,
-        "macro_f1": 0.9981178544940597,
-        "weighted_f1": 0.9980323224594617,
-        "precision": 0.9979166666666667,
-        "recall": 0.9983333333333333,
+        "accuracy": 0.9960629921259843,
+        "macro_f1": 0.9957980225988701,
+        "weighted_f1": 0.9960627140887051,
+        "precision": 0.9958677685950413,
+        "recall": 0.9957983193277311,
         "confusion_matrix": [
           [
-            119,
+            117,
             0,
             0,
-            0
+            2
           ],
           [
-            1,
-            149,
+            0,
+            150,
             0,
             0
           ],
@@ -54,15 +55,15 @@
         ],
         "per_class": {
           "benign": {
-            "precision": 0.9916666666666667,
-            "recall": 1.0,
-            "f1-score": 0.99581589958159,
+            "precision": 1.0,
+            "recall": 0.9831932773109243,
+            "f1-score": 0.9915254237288136,
             "support": 119.0
           },
           "hardcoded_secret": {
             "precision": 1.0,
-            "recall": 0.9933333333333333,
-            "f1-score": 0.9966555183946488,
+            "recall": 1.0,
+            "f1-score": 1.0,
             "support": 150.0
           },
           "env_exfil_or_tls_bypass": {
@@ -72,36 +73,36 @@
             "support": 120.0
           },
           "obfuscated_unicode_or_encoded": {
-            "precision": 1.0,
+            "precision": 0.9834710743801653,
             "recall": 1.0,
-            "f1-score": 1.0,
+            "f1-score": 0.9916666666666667,
             "support": 119.0
           },
-          "accuracy": 0.9980314960629921,
+          "accuracy": 0.9960629921259843,
           "macro avg": {
-            "precision": 0.9979166666666667,
-            "recall": 0.9983333333333333,
-            "f1-score": 0.9981178544940597,
+            "precision": 0.9958677685950413,
+            "recall": 0.9957983193277311,
+            "f1-score": 0.9957980225988701,
             "support": 508.0
           },
           "weighted avg": {
-            "precision": 0.9980479002624671,
-            "recall": 0.9980314960629921,
-            "f1-score": 0.9980323224594617,
+            "precision": 0.9961280666362986,
+            "recall": 0.9960629921259843,
+            "f1-score": 0.9960627140887051,
             "support": 508.0
           }
         },
         "roc_auc_ovr_macro": 1.0
       },
-      "artifact": "/home/sarvesh/Documents/Sandbox/Vscode extension MCP/ml-experiments/phase3_secret_obfuscation/models/model1_calibrated_char_linear/model.joblib"
+      "artifact": "/home/sarvesh/Documents/Sandbox/Vscode extension MCP/ml-experiments/phase3_secret_obfuscation/models/model1_catboost_text/model.cbm"
     },
     "model2_lightgbm_multiclass": {
       "algorithm": "LightGBM 4.7 Multiclass GBDT (Entropy + Unicode Blocks + SVD-64 Char N-Grams)",
-      "train_seconds": 1.455,
+      "train_seconds": 1.444,
       "best_iteration": 132,
       "latency_ms": {
-        "batch_ms": 45.913,
-        "per_sample_ms": 0.0904
+        "batch_ms": 53.791,
+        "per_sample_ms": 0.1059
       },
       "test_metrics": {
         "accuracy": 0.9980314960629921,
@@ -178,19 +179,19 @@
       },
       "artifact": "/home/sarvesh/Documents/Sandbox/Vscode extension MCP/ml-experiments/phase3_secret_obfuscation/models/model2_lightgbm_multiclass/model.joblib"
     },
-    "model3_pytorch_hybrid_bigru_attn": {
-      "algorithm": "PyTorch Hybrid Character-BiGRU + Multi-Head Attention + Gated Feature Fusion",
-      "train_seconds": 14.401,
-      "best_val_loss": 0.2022,
+    "model3_pytorch_rope_swiglu_fusion": {
+      "algorithm": "PyTorch RoPE + RMSNorm + SwiGLU Gated Feature Fusion",
+      "train_seconds": 11.675,
+      "best_val_loss": 0.1343,
       "latency_ms": {
-        "batch_ms": 131.255,
-        "per_sample_ms": 0.2584
+        "batch_ms": 134.695,
+        "per_sample_ms": 0.2651
       },
       "onnx_verification": {
         "onnx_valid": true,
-        "max_prob_diff": 1.691580280294147e-07,
+        "max_prob_diff": 1.8358842468479963e-07,
         "matches_pytorch": true,
-        "file_size_kb": 428.54
+        "file_size_kb": 855.09
       },
       "test_metrics": {
         "accuracy": 1.0,
@@ -265,7 +266,7 @@
         },
         "roc_auc_ovr_macro": 1.0
       },
-      "artifact": "/home/sarvesh/Documents/Sandbox/Vscode extension MCP/ml-experiments/phase3_secret_obfuscation/models/model3_pytorch_hybrid_bigru_attn/model.onnx"
+      "artifact": "/home/sarvesh/Documents/Sandbox/Vscode extension MCP/ml-experiments/phase3_secret_obfuscation/models/model3_pytorch_rope_swiglu_fusion/model.onnx"
     }
   }
 }

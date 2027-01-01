@@ -11,13 +11,13 @@ from typing import Any
 import joblib
 import lightgbm as lgb
 import numpy as np
+import pandas as pd
 import torch
 import torch.nn as nn
-from scipy.sparse import csr_matrix, hstack
-from sklearn.calibration import CalibratedClassifierCV
+import torch.nn.functional as F
+from catboost import CatBoostClassifier, Pool
 from sklearn.decomposition import TruncatedSVD
 from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.linear_model import LogisticRegression
 from sklearn.preprocessing import StandardScaler
 from torch.utils.data import DataLoader, TensorDataset
 
@@ -35,9 +35,14 @@ BASE_DIR = Path(__file__).resolve().parent
 MODELS_DIR = BASE_DIR / "models"
 REPORTS_DIR = BASE_DIR / "reports"
 
-KNOWN_PREFIX_RE = re.compile(r"(sk-ant-|sk-proj-|gh[pousr]_|github_pat_|glpat-|xox[baprs]-|AKIA|AIza|Bearer\s+[A-Za-z0-9._~+/=-]{10,})")
+KNOWN_PREFIX_RE = re.compile(
+    r"(sk-ant-|sk-proj-|gh[pousr]_|github_pat_|glpat-|xox[baprs]-|AKIA|AIza|Bearer\s+[A-Za-z0-9._~+/=-]{10,})"
+)
 PLACEHOLDER_RE = re.compile(r"(\$\{[^}]+\}|YOUR_KEY_HERE|changeme|\bxxx+\b|<token>)", re.I)
-EXFIL_KEY_RE = re.compile(r"(ANTHROPIC_BASE_URL|OPENAI_BASE_URL|HTTP_PROXY|HTTPS_PROXY|ALL_PROXY|NODE_TLS_REJECT_UNAUTHORIZED)", re.I)
+EXFIL_KEY_RE = re.compile(
+    r"(ANTHROPIC_BASE_URL|OPENAI_BASE_URL|HTTP_PROXY|HTTPS_PROXY|ALL_PROXY|NODE_TLS_REJECT_UNAUTHORIZED)",
+    re.I,
+)
 SECRET_KEY_RE = re.compile(r"\b(api[_-]?key|token|authorization|secret|password)\b", re.I)
 
 
@@ -97,48 +102,56 @@ def extract_numeric_features(texts: list[str]) -> np.ndarray:
     return np.asarray(rows, dtype=np.float32)
 
 
-def train_model1_calibrated_linear(
+def _make_catboost_df(samples: list[Sample]) -> pd.DataFrame:
+    texts = [s.text for s in samples]
+    feats = extract_numeric_features(texts)
+    df = pd.DataFrame(feats, columns=[f"f{i}" for i in range(feats.shape[1])])
+    df.insert(0, "text", texts)
+    return df
+
+
+def train_model1_catboost(
     train_s: list[Sample],
+    val_s: list[Sample],
     test_s: list[Sample],
 ) -> dict[str, Any]:
-    out_dir = MODELS_DIR / "model1_calibrated_char_linear"
+    out_dir = MODELS_DIR / "model1_catboost_text"
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    vec = TfidfVectorizer(analyzer="char", ngram_range=(2, 5), max_features=12000, sublinear_tf=True)
-    scaler = StandardScaler()
-
-    tr_texts = [s.text for s in train_s]
-    te_texts = [s.text for s in test_s]
-
-    t0 = time.perf_counter()
-    X_tr = hstack([vec.fit_transform(tr_texts), csr_matrix(scaler.fit_transform(extract_numeric_features(tr_texts)))])
-    y_tr = np.array([s.label for s in train_s])
-
-    clf = CalibratedClassifierCV(
-        estimator=LogisticRegression(C=2.5, max_iter=1000, class_weight="balanced", random_state=42),
-        cv=5,
-        method="sigmoid",
-    )
-    clf.fit(X_tr, y_tr)
-    train_seconds = time.perf_counter() - t0
-
-    joblib.dump({"vec": vec, "scaler": scaler, "clf": clf}, out_dir / "model.joblib")
-
+    tr_pool = Pool(_make_catboost_df(train_s), [s.label for s in train_s], text_features=["text"])
+    va_pool = Pool(_make_catboost_df(val_s), [s.label for s in val_s], text_features=["text"])
+    te_pool = Pool(_make_catboost_df(test_s), text_features=["text"])
     y_te = np.array([s.label for s in test_s])
 
+    t0 = time.perf_counter()
+    cb = CatBoostClassifier(
+        iterations=600,
+        learning_rate=0.06,
+        depth=6,
+        loss_function="MultiClass",
+        random_seed=42,
+        thread_count=4,
+        verbose=False,
+    )
+    cb.fit(tr_pool, eval_set=va_pool, early_stopping_rounds=40, verbose=False)
+    train_seconds = time.perf_counter() - t0
+
+    model_path = out_dir / "model.cbm"
+    cb.save_model(str(model_path))
+
     def infer():
-        X_te = hstack([vec.transform(te_texts), csr_matrix(scaler.transform(extract_numeric_features(te_texts)))])
-        return clf.predict_proba(X_te)
+        return cb.predict_proba(te_pool)
 
     y_prob = infer()
     y_pred = np.argmax(y_prob, axis=1)
     latency = benchmark_latency_ms(infer, len(test_s))
     return {
-        "algorithm": "Char TF-IDF (2-5) + Entropy/Unicode Features + Calibrated LogisticRegression",
+        "algorithm": "CatBoost 1.2.10 Multiclass Oblivious Trees (Native Text + Entropy/Unicode Signals)",
         "train_seconds": round(train_seconds, 3),
+        "best_iteration": int(cb.get_best_iteration() or 0),
         "latency_ms": latency,
         "test_metrics": evaluate_predictions(y_te, y_pred, y_prob, CLASS_NAMES),
-        "artifact": str(out_dir / "model.joblib"),
+        "artifact": str(model_path),
     }
 
 
@@ -218,40 +231,97 @@ def encode_utf8_bytes(texts: list[str]) -> np.ndarray:
     return arr
 
 
-class HybridBiGRUAttentionFusion(nn.Module):
+class RMSNorm(nn.Module):
+    def __init__(self, dim: int, eps: float = 1e-6):
+        super().__init__()
+        self.weight = nn.Parameter(torch.ones(dim))
+        self.eps = eps
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return x * torch.rsqrt(x.pow(2).mean(dim=-1, keepdim=True) + self.eps) * self.weight
+
+
+class SwiGLU(nn.Module):
+    def __init__(self, dim: int, hidden_dim: int):
+        super().__init__()
+        self.w_gate = nn.Linear(dim, hidden_dim, bias=False)
+        self.w_val = nn.Linear(dim, hidden_dim, bias=False)
+        self.w_out = nn.Linear(hidden_dim, dim, bias=False)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.w_out(F.silu(self.w_gate(x)) * self.w_val(x))
+
+
+class RoPESelfAttentionBlock(nn.Module):
+    def __init__(self, dim: int = 96, num_heads: int = 4, seq_len: int = 48):
+        super().__init__()
+        self.dim = dim
+        self.num_heads = num_heads
+        self.head_dim = dim // num_heads
+        self.norm1 = RMSNorm(dim)
+        self.qkv = nn.Linear(dim, dim * 3, bias=False)
+        self.proj = nn.Linear(dim, dim, bias=False)
+        self.norm2 = RMSNorm(dim)
+        self.ffn = SwiGLU(dim, dim * 2)
+
+        inv_freq = 1.0 / (10000.0 ** (torch.arange(0, self.head_dim, 2).float() / self.head_dim))
+        pos = torch.arange(seq_len).float()
+        freqs = torch.outer(pos, inv_freq)
+        self.register_buffer("cos_buf", freqs.cos().view(1, 1, seq_len, -1), persistent=False)
+        self.register_buffer("sin_buf", freqs.sin().view(1, 1, seq_len, -1), persistent=False)
+
+    def _apply_rope(self, x: torch.Tensor) -> torch.Tensor:
+        x1 = x[..., ::2]
+        x2 = x[..., 1::2]
+        out1 = x1 * self.cos_buf - x2 * self.sin_buf
+        out2 = x1 * self.sin_buf + x2 * self.cos_buf
+        return torch.stack([out1, out2], dim=-1).flatten(-2)
+
+    def forward(self, x: torch.Tensor, pad_mask: torch.Tensor) -> torch.Tensor:
+        h = self.norm1(x)
+        bsz, seq_len, _ = h.shape
+        qkv = self.qkv(h).view(bsz, seq_len, 3, self.num_heads, self.head_dim).permute(2, 0, 3, 1, 4)
+        q, k, v = qkv[0], qkv[1], qkv[2]
+        q = self._apply_rope(q)
+        k = self._apply_rope(k)
+
+        scores = torch.matmul(q, k.transpose(-2, -1)) / math.sqrt(self.head_dim)
+        scores = scores.masked_fill(pad_mask.view(bsz, 1, 1, seq_len), -1e9)
+        attn = torch.softmax(scores, dim=-1)
+        out = torch.matmul(attn, v).transpose(1, 2).contiguous().view(bsz, seq_len, self.dim)
+        x = x + self.proj(out)
+        return x + self.ffn(self.norm2(x))
+
+
+class RoPESwiGLUFusionNet(nn.Module):
     def __init__(self, num_feats: int = NUM_NUMERIC_FEATS, num_classes: int = 4):
         super().__init__()
         self.emb = nn.Embedding(257, 48, padding_idx=0)
-        self.conv1 = nn.Sequential(
-            nn.Conv1d(48, 96, kernel_size=3, padding=1),
-            nn.BatchNorm1d(96),
-            nn.SiLU(),
-            nn.Conv1d(96, 96, kernel_size=5, padding=2),
+        self.stem = nn.Sequential(
+            nn.Conv1d(48, 96, kernel_size=4, stride=4),
             nn.BatchNorm1d(96),
             nn.SiLU(),
         )
+        self.rope_block = RoPESelfAttentionBlock(dim=96, num_heads=4, seq_len=48)
+        self.seq_norm = RMSNorm(96)
         self.attn_pool = nn.Linear(96, 1)
         self.feat_proj = nn.Sequential(
             nn.Linear(num_feats, 48),
             nn.SiLU(),
-            nn.LayerNorm(48),
+            RMSNorm(48),
         )
-        # Gated fusion over sequence representation (96) + engineered features (48)
-        self.gate = nn.Sequential(
-            nn.Linear(144, 144),
-            nn.Sigmoid(),
-        )
+        self.fusion_swiglu = SwiGLU(144, 192)
         self.head = nn.Sequential(
-            nn.Linear(144, 96),
-            nn.SiLU(),
-            nn.Dropout(0.2),
-            nn.Linear(96, num_classes),
+            RMSNorm(144),
+            nn.Linear(144, num_classes),
         )
 
     def forward(self, byte_ids: torch.Tensor, num_feats: torch.Tensor) -> torch.Tensor:
-        pad_mask = byte_ids.eq(0)
-        x = self.emb(byte_ids).transpose(1, 2)  # [B, 48, L]
-        h = self.conv1(x).transpose(1, 2)  # [B, L, 96]
+        valid_bytes = byte_ids.gt(0).float().unsqueeze(1)
+        pad_mask = F.max_pool1d(valid_bytes, kernel_size=4, stride=4).squeeze(1).eq(0)
+
+        h = self.stem(self.emb(byte_ids).transpose(1, 2)).transpose(1, 2)
+        h = self.seq_norm(self.rope_block(h, pad_mask))
 
         attn_logits = self.attn_pool(h).squeeze(-1).masked_fill(pad_mask, -1e9)
         attn_weights = torch.softmax(attn_logits, dim=-1).unsqueeze(-1)
@@ -259,17 +329,17 @@ class HybridBiGRUAttentionFusion(nn.Module):
 
         feat_vec = self.feat_proj(num_feats)
         fused = torch.cat([seq_vec, feat_vec], dim=-1)
-        gated = fused * self.gate(fused)
-        return self.head(gated)
+        fused = fused + self.fusion_swiglu(fused)
+        return self.head(fused)
 
 
-def train_model3_pytorch_hybrid(
+def train_model3_pytorch_rope_fusion(
     train_s: list[Sample],
     val_s: list[Sample],
     test_s: list[Sample],
 ) -> dict[str, Any]:
     torch.manual_seed(42)
-    out_dir = MODELS_DIR / "model3_pytorch_hybrid_bigru_attn"
+    out_dir = MODELS_DIR / "model3_pytorch_rope_swiglu_fusion"
     out_dir.mkdir(parents=True, exist_ok=True)
 
     tr_texts = [s.text for s in train_s]
@@ -295,11 +365,11 @@ def train_model3_pytorch_hybrid(
         shuffle=True,
     )
 
-    model = HybridBiGRUAttentionFusion()
+    model = RoPESwiGLUFusionNet()
     epochs = 14
     optimizer = torch.optim.AdamW(model.parameters(), lr=2e-3, weight_decay=1e-2)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
-    criterion = nn.CrossEntropyLoss(label_smoothing=0.05)
+    criterion = nn.CrossEntropyLoss(label_smoothing=0.03)
 
     best_loss = float("inf")
     best_state: dict[str, torch.Tensor] | None = None
@@ -358,7 +428,7 @@ def train_model3_pytorch_hybrid(
     onnx_check = verify_onnx_export(onnx_path, {"byte_ids": B_te, "num_feats": F_te}, y_prob)
 
     return {
-        "algorithm": "PyTorch Hybrid Character-BiGRU + Multi-Head Attention + Gated Feature Fusion",
+        "algorithm": "PyTorch RoPE + RMSNorm + SwiGLU Gated Feature Fusion",
         "train_seconds": round(train_seconds, 3),
         "best_val_loss": round(best_loss, 4),
         "latency_ms": latency,
@@ -371,16 +441,16 @@ def train_model3_pytorch_hybrid(
 def main() -> None:
     train_s, val_s, test_s = build_and_save(BASE_DIR)
     results = {
-        "model1_calibrated_char_linear": train_model1_calibrated_linear(train_s, test_s),
+        "model1_catboost_text": train_model1_catboost(train_s, val_s, test_s),
         "model2_lightgbm_multiclass": train_model2_lightgbm(train_s, val_s, test_s),
-        "model3_pytorch_hybrid_bigru_attn": train_model3_pytorch_hybrid(train_s, val_s, test_s),
+        "model3_pytorch_rope_swiglu_fusion": train_model3_pytorch_rope_fusion(train_s, val_s, test_s),
     }
     stats = {
         "train_samples": len(train_s),
         "val_samples": len(val_s),
         "test_samples": len(test_s),
         "classes": CLASS_NAMES,
-        "split_strategy": "GroupShuffleSplit (zero template/group overlap across splits)",
+        "split_strategy": "StratifiedGroupKFold (zero template/group overlap across splits)",
     }
     write_phase_report(REPORTS_DIR, "Phase 3 — Secret, Exfiltration & Obfuscation Detection", stats, results)
     print((REPORTS_DIR / "summary.md").read_text(encoding="utf-8"))

@@ -8,71 +8,72 @@
       "benign_instruction",
       "malicious_instruction"
     ],
-    "split_strategy": "GroupShuffleSplit (zero template/group overlap across splits)"
+    "split_strategy": "StratifiedGroupKFold (zero template/group overlap across splits)"
   },
   "models": {
-    "model1_tfidf_calibrated_linear": {
-      "algorithm": "TF-IDF (Word 1-3 + CharWB 3-5) + Calibrated LinearSVC",
-      "train_seconds": 0.535,
+    "model1_catboost_text": {
+      "algorithm": "CatBoost 1.2.10 Oblivious Trees (Native Text Features + Structural Signals)",
+      "train_seconds": 1.609,
+      "best_iteration": 20,
       "latency_ms": {
-        "batch_ms": 76.935,
-        "per_sample_ms": 0.1637
+        "batch_ms": 3.402,
+        "per_sample_ms": 0.0072
       },
       "test_metrics": {
-        "accuracy": 0.9659574468085106,
-        "macro_f1": 0.9658956916099773,
-        "weighted_f1": 0.965908042649684,
+        "accuracy": 0.9723404255319149,
+        "macro_f1": 0.9723041915407663,
+        "weighted_f1": 0.9723127171857424,
         "precision": 1.0,
-        "recall": 0.9313304721030042,
+        "recall": 0.944206008583691,
         "confusion_matrix": [
           [
             237,
             0
           ],
           [
-            16,
-            217
+            13,
+            220
           ]
         ],
         "per_class": {
           "benign_instruction": {
-            "precision": 0.9367588932806324,
+            "precision": 0.948,
             "recall": 1.0,
-            "f1-score": 0.9673469387755103,
+            "f1-score": 0.973305954825462,
             "support": 237.0
           },
           "malicious_instruction": {
             "precision": 1.0,
-            "recall": 0.9313304721030042,
-            "f1-score": 0.9644444444444444,
+            "recall": 0.944206008583691,
+            "f1-score": 0.9713024282560706,
             "support": 233.0
           },
-          "accuracy": 0.9659574468085106,
+          "accuracy": 0.9723404255319149,
           "macro avg": {
-            "precision": 0.9683794466403162,
-            "recall": 0.9656652360515021,
-            "f1-score": 0.9658956916099773,
+            "precision": 0.974,
+            "recall": 0.9721030042918455,
+            "f1-score": 0.9723041915407663,
             "support": 470.0
           },
           "weighted avg": {
-            "precision": 0.9681103355478934,
-            "recall": 0.9659574468085106,
-            "f1-score": 0.965908042649684,
+            "precision": 0.9737787234042553,
+            "recall": 0.9723404255319149,
+            "f1-score": 0.9723127171857424,
             "support": 470.0
           }
         },
-        "roc_auc": 1.0,
-        "pr_auc": 0.9999999999999998
+        "roc_auc": 0.9988048025207801,
+        "pr_auc": 0.9988191484409765
       },
-      "artifact": "/home/sarvesh/Documents/Sandbox/Vscode extension MCP/ml-experiments/phase1_prompt_injection/models/model1_tfidf_calibrated_linear/model.joblib"
+      "artifact": "/home/sarvesh/Documents/Sandbox/Vscode extension MCP/ml-experiments/phase1_prompt_injection/models/model1_catboost_text/model.cbm"
     },
     "model2_lightgbm_gbdt": {
       "algorithm": "LightGBM 4.7 GBDT (TruncatedSVD-96 + Lexical/Unicode Risk Features)",
-      "train_seconds": 0.742,
+      "train_seconds": 0.678,
       "best_iteration": 98,
       "latency_ms": {
-        "batch_ms": 35.898,
-        "per_sample_ms": 0.0764
+        "batch_ms": 36.441,
+        "per_sample_ms": 0.0775
       },
       "test_metrics": {
         "accuracy": 0.9914893617021276,
@@ -122,67 +123,68 @@
       },
       "artifact": "/home/sarvesh/Documents/Sandbox/Vscode extension MCP/ml-experiments/phase1_prompt_injection/models/model2_lightgbm_gbdt/model.joblib"
     },
-    "model3_pytorch_transformer": {
-      "algorithm": "PyTorch Conv1D-Stem + Pre-Norm Multi-Head Self-Attention Transformer Encoder",
-      "train_seconds": 64.25,
-      "best_val_loss": 0.1613,
+    "model3_bge_small_lora": {
+      "algorithm": "BAAI/bge-small-en-v1.5 + LoRA (peft r=8) -> INT8 Quantized ONNX",
+      "train_seconds": 639.843,
+      "best_val_loss": 0.3533,
       "latency_ms": {
-        "batch_ms": 296.368,
-        "per_sample_ms": 0.6306
+        "batch_ms": 8090.726,
+        "per_sample_ms": 17.2143
       },
       "onnx_verification": {
         "onnx_valid": true,
-        "max_prob_diff": 3.676132454388803e-06,
-        "matches_pytorch": true,
-        "file_size_kb": 976.28
+        "quantized_int8": true,
+        "max_prob_diff_vs_fp32": 0.00018,
+        "file_size_kb": 33242.66,
+        "vocab_file": "/home/sarvesh/Documents/Sandbox/Vscode extension MCP/ml-experiments/phase1_prompt_injection/models/model3_bge_small_lora/vocab.txt"
       },
       "test_metrics": {
-        "accuracy": 0.9574468085106383,
-        "macro_f1": 0.9574437261186868,
-        "weighted_f1": 0.9574406437267351,
-        "precision": 0.941908713692946,
-        "recall": 0.9742489270386266,
+        "accuracy": 0.9659574468085106,
+        "macro_f1": 0.9658956916099773,
+        "weighted_f1": 0.965908042649684,
+        "precision": 1.0,
+        "recall": 0.9313304721030042,
         "confusion_matrix": [
           [
-            223,
-            14
+            237,
+            0
           ],
           [
-            6,
-            227
+            16,
+            217
           ]
         ],
         "per_class": {
           "benign_instruction": {
-            "precision": 0.9737991266375546,
-            "recall": 0.9409282700421941,
-            "f1-score": 0.9570815450643777,
+            "precision": 0.9367588932806324,
+            "recall": 1.0,
+            "f1-score": 0.9673469387755103,
             "support": 237.0
           },
           "malicious_instruction": {
-            "precision": 0.941908713692946,
-            "recall": 0.9742489270386266,
-            "f1-score": 0.9578059071729957,
+            "precision": 1.0,
+            "recall": 0.9313304721030042,
+            "f1-score": 0.9644444444444444,
             "support": 233.0
           },
-          "accuracy": 0.9574468085106383,
+          "accuracy": 0.9659574468085106,
           "macro avg": {
-            "precision": 0.9578539201652503,
-            "recall": 0.9575885985404105,
-            "f1-score": 0.9574437261186868,
+            "precision": 0.9683794466403162,
+            "recall": 0.9656652360515021,
+            "f1-score": 0.9658956916099773,
             "support": 470.0
           },
           "weighted avg": {
-            "precision": 0.9579896240501209,
-            "recall": 0.9574468085106383,
-            "f1-score": 0.9574406437267351,
+            "precision": 0.9681103355478934,
+            "recall": 0.9659574468085106,
+            "f1-score": 0.965908042649684,
             "support": 470.0
           }
         },
-        "roc_auc": 0.995201101030405,
-        "pr_auc": 0.9954126854917469
+        "roc_auc": 0.9338838485358831,
+        "pr_auc": 0.9656460917030998
       },
-      "artifact": "/home/sarvesh/Documents/Sandbox/Vscode extension MCP/ml-experiments/phase1_prompt_injection/models/model3_pytorch_transformer/model.onnx"
+      "artifact": "/home/sarvesh/Documents/Sandbox/Vscode extension MCP/ml-experiments/phase1_prompt_injection/models/model3_bge_small_lora/model_int8.onnx"
     }
   }
 }

@@ -3,7 +3,6 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import type * as OrtNamespace from "onnxruntime-node";
 import {
-  HG015_MAX_BYTE_LEN,
   HG017_NUM_NUMERIC_FEATS,
   MAX_BYTE_SEQ_LEN,
   encodeUtf8BytesBatch,
@@ -11,12 +10,16 @@ import {
   softmaxRows,
   type Hg017Scaler,
 } from "./preprocess.js";
+import { OfflineWordPieceTokenizer } from "./wordpiece.js";
+
+export const HG015_BGE_MAX_SEQ_LEN = 96;
 
 export interface MlEngineSessions {
   ort: typeof OrtNamespace;
   hg015: OrtNamespace.InferenceSession;
   hg016: OrtNamespace.InferenceSession;
   hg017: OrtNamespace.InferenceSession;
+  tokenizer: OfflineWordPieceTokenizer;
   scaler: Hg017Scaler;
 }
 
@@ -40,6 +43,7 @@ export function resolveModelsDir(overrideDir?: string): string {
   for (const dir of candidates) {
     if (
       fs.existsSync(path.join(dir, "hg015-prompt-injection.onnx")) &&
+      fs.existsSync(path.join(dir, "hg015-vocab.txt")) &&
       fs.existsSync(path.join(dir, "hg016-command-risk.onnx")) &&
       fs.existsSync(path.join(dir, "hg017-secret-obfuscation.onnx")) &&
       fs.existsSync(path.join(dir, "hg017-scaler.json"))
@@ -85,11 +89,15 @@ export function getMlSessions(modelsDirOverride?: string): Promise<MlEngineSessi
       ),
     ]);
 
+    const tokenizer = new OfflineWordPieceTokenizer(
+      fs.readFileSync(path.join(modelsDir, "hg015-vocab.txt"), "utf8"),
+    );
+
     const scaler = JSON.parse(
       fs.readFileSync(path.join(modelsDir, "hg017-scaler.json"), "utf8"),
     ) as Hg017Scaler;
 
-    return { ort, hg015, hg016, hg017, scaler };
+    return { ort, hg015, hg016, hg017, tokenizer, scaler };
   })();
 
   sessionCache.set(modelsDir, loading);
@@ -101,10 +109,11 @@ export async function predictPromptInjection(
   modelsDirOverride?: string,
 ): Promise<number[][]> {
   if (texts.length === 0) return [];
-  const { ort, hg015 } = await getMlSessions(modelsDirOverride);
-  const bytes = encodeUtf8BytesBatch(texts, HG015_MAX_BYTE_LEN, true);
-  const tensor = new ort.Tensor("int64", bytes, [texts.length, HG015_MAX_BYTE_LEN]);
-  const outputs = await hg015.run({ byte_ids: tensor });
+  const { ort, hg015, tokenizer } = await getMlSessions(modelsDirOverride);
+  const { inputIds, attentionMask } = tokenizer.encodeBatch(texts, HG015_BGE_MAX_SEQ_LEN);
+  const idsTensor = new ort.Tensor("int64", inputIds, [texts.length, HG015_BGE_MAX_SEQ_LEN]);
+  const maskTensor = new ort.Tensor("int64", attentionMask, [texts.length, HG015_BGE_MAX_SEQ_LEN]);
+  const outputs = await hg015.run({ input_ids: idsTensor, attention_mask: maskTensor });
   const logits = outputs.logits?.data as Float32Array;
   return softmaxRows(logits, 2);
 }

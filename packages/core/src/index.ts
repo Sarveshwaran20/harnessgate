@@ -9,6 +9,7 @@ export {
 } from "./collector.js";
 export { analyzeFiles, analyzeFilesAsync } from "./analyzer.js";
 export {
+  HG015_BGE_MAX_SEQ_LEN,
   getMlSessions,
   predictCommandRisk,
   predictPromptInjection,
@@ -16,6 +17,7 @@ export {
   resolveModelsDir,
   type MlEngineSessions,
 } from "./ml/engine.js";
+export { OfflineWordPieceTokenizer, type WordPieceBatch } from "./ml/wordpiece.js";
 export {
   HG015_MAX_BYTE_LEN,
   HG017_NUM_NUMERIC_FEATS,

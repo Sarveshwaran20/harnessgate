@@ -30,9 +30,9 @@ It runs in **VS Code Restricted Mode** (before Workspace Trust is granted) and i
 | `HG-012` | compatibility | medium | URL entry in `.mcp.json` missing `"type": "http"` or `"sse"` |
 | `HG-013` | compatibility | info / medium | Deprecated `.vscode/mcp.json` (removal February 2027) |
 | `HG-014` | inventory | info / high | Skills, commands, and subagents (`high` when declaring hooks or commands) |
-| `HG-015` | execution | medium / high | Offline ONNX Conv-Transformer prompt-injection & stealth override detector |
-| `HG-016` | execution | medium / high / critical | Offline ONNX Res-SE-CNN shell, hook & MCP command risk detector |
-| `HG-017` | secrets / exfiltration / unicode | high / critical | Offline ONNX Hybrid Fusion credential, exfiltration & obfuscation detector |
+| `HG-015` | execution | medium / high | Offline ONNX `BGE-small-en-v1.5` + LoRA (INT8) prompt-injection & stealth override detector |
+| `HG-016` | execution | medium / high / critical | Offline ONNX `RoPE` + `SwiGLU` Res-SE-CNN shell, hook & MCP command risk detector |
+| `HG-017` | secrets / exfiltration / unicode | high / critical | Offline ONNX `RoPE` + `RMSNorm` + `SwiGLU` Fusion credential, exfiltration & obfuscation detector |
 
 ## CLI Usage
 

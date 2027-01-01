@@ -119,8 +119,9 @@ export async function runHg017Ml(
     const pExfil = p[2] ?? 0;
     const pObf = p[3] ?? 0;
 
+    const nonBenign = pSecret + pExfil + pObf;
     const maxNonBenign = Math.max(pSecret, pExfil, pObf);
-    if (maxNonBenign < 0.85 || maxNonBenign <= pBenign) {
+    if (nonBenign < 0.85 || maxNonBenign < 0.65 || maxNonBenign <= pBenign) {
       continue;
     }
 
