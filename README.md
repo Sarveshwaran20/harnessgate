@@ -1,11 +1,19 @@
 # HarnessGate CLI
 
 ```text
-     _  _                             ___       _
-    | || |__ _ _ _ _ _  ___ ______   / __| __ _| |_ ___
-    | __ / _` | '_| ' \/ -_|_-<_-<  | (_ |/ _` |  _/ -_)
-    |_||_\__,_|_| |_||_\___/__/__/   \___|\__,_|\__\___|
-  [HG] HarnessGate CLI v0.1.0  |  Offline Static + ONNX Agent Security Scanner
+  ╭──[ HARNESSGATE // ZERO-TRUST AGENT SECURITY GATE ]─────────────────────────╮
+  │  ██╗  ██╗ █████╗ ██████╗ ███╗   ██╗███████╗███████╗███████╗    /\          │
+  │  ██║  ██║██╔══██╗██╔══██╗████╗  ██║██╔════╝██╔════╝██╔════╝   /◈ \         │
+  │  ███████║███████║██████╔╝██╔██╗ ██║█████╗  ███████╗███████╗  │ HG │        │
+  │  ██╔══██║██╔══██║██╔══██╗██║╚██╗██║██╔══╝  ╚════██║╚════██║   \  /         │
+  │  ██║  ██║██║  ██║██║  ██║██║ ╚████║███████╗███████║███████║    \/          │
+  │  ╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═══╝╚══════╝╚══════╝╚══════╝                │
+  │   ██████╗  █████╗ ████████╗███████╗  :: 19 RULES + 4x ONNX NEURAL          │
+  │  ██╔════╝ ██╔══██╗╚══██╔══╝██╔════╝  :: Offline Agent & Vibe-Code Security │
+  │  ██║  ███╗███████║   ██║   █████╗    :: CLI v0.1.0 // PRE-COMMIT GUARD     │
+  │  ██║   ██║██╔══██║   ██║   ██╔══╝    :: ZERO TELEMETRY // 100% LOCAL       │
+  │  ╚██████╔╝██║  ██║   ██║   ███████╗  :: SCAN -> FIX -> PREVENT             │
+  ╰────────────────────────────────────────────────────────────────────────────╯
 ```
 
 **HarnessGate** is a strictly offline, deterministic + ONNX ML security scanner CLI for AI coding-agent configuration files across **Claude Code**, **Codex**, **Cursor**, **GitHub Copilot**, **OpenCode**, and **Gemini CLI**, emitting terminal reports, JSON, and **SARIF 2.1.0**.

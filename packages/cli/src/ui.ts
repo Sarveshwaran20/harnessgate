@@ -82,49 +82,40 @@ export function createTheme(noColor: boolean): AnsiTheme {
 }
 
 export function renderLogoBanner(version: string, theme: AnsiTheme): string {
-  const shield = [
-    "   .-------.  ",
-    "  /  _   _  \\ ",
-    "  | | |_| | | ",
-    "  |  \\_H_/  | ",
-    "   \\   |   /  ",
-    "    '-----'   ",
-  ];
-  const wordmark = [
-    " _  _                             ___       _       ",
-    "| || |__ _ _ _ _ _  ___ ______   / __| __ _| |_ ___ ",
-    "| __ / _` | '_| ' \\/ -_|_-<_-<  | (_ |/ _` |  _/ -_)",
-    "|_||_\\__,_|_| |_||_\\___/__/__/   \\___|\\__,_|\\__\\___|",
-    `[HG] CLI v${version}  |  Offline Agent & Vibe-Code Security`,
-    "====================================================",
-  ];
+  const innerWidth = 74;
+  const boxLine = (content: string) => `  │ ${content.padEnd(innerWidth)} │`;
+  const banner = [
+    { text: `  ╭──[ HARNESSGATE // ZERO-TRUST AGENT SECURITY GATE ]${"─".repeat(innerWidth - 49)}╮`, kind: "frame" },
+    { text: boxLine(" ██╗  ██╗ █████╗ ██████╗ ███╗   ██╗███████╗███████╗███████╗    /\\    "), kind: "g1" },
+    { text: boxLine(" ██║  ██║██╔══██╗██╔══██╗████╗  ██║██╔════╝██╔════╝██╔════╝   /◈ \\   "), kind: "g1" },
+    { text: boxLine(" ███████║███████║██████╔╝██╔██╗ ██║█████╗  ███████╗███████╗  │ HG │  "), kind: "g2" },
+    { text: boxLine(" ██╔══██║██╔══██║██╔══██╗██║╚██╗██║██╔══╝  ╚════██║╚════██║   \\  /   "), kind: "g3" },
+    { text: boxLine(" ██║  ██║██║  ██║██║  ██║██║ ╚████║███████╗███████║███████║    \\/    "), kind: "g3" },
+    { text: boxLine(" ╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═══╝╚══════╝╚══════╝╚══════╝          "), kind: "g4" },
+    { text: boxLine("  ██████╗  █████╗ ████████╗███████╗  :: 19 RULES + 4x ONNX NEURAL"), kind: "g4" },
+    { text: boxLine(" ██╔════╝ ██╔══██╗╚══██╔══╝██╔════╝  :: Offline Agent & Vibe-Code Security"), kind: "g5" },
+    { text: boxLine(` ██║  ███╗███████║   ██║   █████╗    :: CLI v${version} // PRE-COMMIT GUARD`), kind: "g5" },
+    { text: boxLine(" ██║   ██║██╔══██║   ██║   ██╔══╝    :: ZERO TELEMETRY // 100% LOCAL"), kind: "g6" },
+    { text: boxLine(" ╚██████╔╝██║  ██║   ██║   ███████╗  :: SCAN -> FIX -> PREVENT"), kind: "g6" },
+    { text: `  ╰──${"─".repeat(innerWidth)}╯`, kind: "frame" },
+  ] as const;
 
   if (!theme.enabled) {
-    return shield.map((s, i) => `${s} ${wordmark[i]!}`).join("\n");
+    return banner.map((row) => row.text).join("\n");
   }
 
-  const wordColors = [
-    `${theme.cyan}${theme.bold}`,
-    `${theme.aqua}${theme.bold}`,
-    `${theme.blue}${theme.bold}`,
-    `${theme.purple}${theme.bold}`,
-    theme.whiteBold,
-    theme.gray,
-  ];
-  const shieldColors = [
-    `${theme.cyan}${theme.bold}`,
-    `${theme.cyan}${theme.bold}`,
-    `${theme.aqua}${theme.bold}`,
-    `${theme.purple}${theme.bold}`,
-    `${theme.blue}${theme.bold}`,
-    `${theme.blue}${theme.bold}`,
-  ];
+  const colorMap: Record<string, string> = {
+    frame: `${theme.cyan}${theme.bold}`,
+    g1: `${theme.cyan}${theme.bold}`,
+    g2: `${theme.aqua}${theme.bold}`,
+    g3: `${theme.blue}${theme.bold}`,
+    g4: `${theme.purple}${theme.bold}`,
+    g5: `${theme.magenta}${theme.bold}`,
+    g6: `${theme.whiteBold}`,
+  };
 
-  return shield
-    .map(
-      (s, i) =>
-        `${shieldColors[i]}${s}${theme.reset} ${wordColors[i]}${wordmark[i]}${theme.reset}`,
-    )
+  return banner
+    .map((row) => `${colorMap[row.kind]}${row.text}${theme.reset}`)
     .join("\n");
 }
 
