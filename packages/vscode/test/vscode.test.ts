@@ -140,4 +140,13 @@ describe("Suppression comment helper and extension manifest", () => {
     ]);
     expect(pkg.engines.vscode).toBe("^1.85.0");
   });
+
+  it("bundles cleanly without broken jsonc-parser relative requires and exports activate/deactivate", () => {
+    const bundlePath = path.resolve(__dirname, "../dist/extension.js");
+    const bundleText = fs.readFileSync(bundlePath, "utf8");
+    expect(bundleText).not.toContain('require("./impl/format")');
+    expect(bundleText).not.toContain('require2("./impl/format")');
+    expect(bundleText).toContain("activate");
+    expect(bundleText).toContain("deactivate");
+  });
 });

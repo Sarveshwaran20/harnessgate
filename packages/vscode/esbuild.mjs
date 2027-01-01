@@ -10,6 +10,7 @@ await esbuild.build({
   outfile: "dist/extension.js",
   external: ["vscode", "onnxruntime-node"],
   format: "cjs",
+  mainFields: ["module", "main"],
   platform: "node",
   target: "node22",
   sourcemap: false,

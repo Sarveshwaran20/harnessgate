@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
+import { createRequire } from "node:module";
 import * as path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import type * as OrtNamespace from "onnxruntime-node";
 import {
   HG017_NUM_NUMERIC_FEATS,
@@ -63,6 +64,29 @@ export function resolveModelsDir(overrideDir?: string): string {
   );
 }
 
+async function loadOnnxRuntime(): Promise<typeof OrtNamespace> {
+  try {
+    return await import("onnxruntime-node");
+  } catch (primaryErr) {
+    const base = getCurrentModuleDir();
+    const anchor = typeof __filename === "string" ? __filename : import.meta.url;
+    const req = createRequire(anchor);
+    const searchPaths = [
+      base,
+      path.resolve(base, "../node_modules"),
+      path.resolve(base, "../../node_modules"),
+      path.resolve(base, "../../core/node_modules"),
+      path.resolve(base, "../../../packages/core/node_modules"),
+    ];
+    try {
+      const resolved = req.resolve("onnxruntime-node", { paths: searchPaths });
+      return (await import(pathToFileURL(resolved).href)) as typeof OrtNamespace;
+    } catch {
+      throw primaryErr;
+    }
+  }
+}
+
 const sessionCache = new Map<string, Promise<MlEngineSessions>>();
 
 export function getMlSessions(modelsDirOverride?: string): Promise<MlEngineSessions> {
@@ -73,7 +97,7 @@ export function getMlSessions(modelsDirOverride?: string): Promise<MlEngineSessi
   }
 
   const loading = (async () => {
-    const ort = await import("onnxruntime-node");
+    const ort = await loadOnnxRuntime();
     const sessionOpts: OrtNamespace.InferenceSession.SessionOptions = {
       executionProviders: ["cpu"],
       intraOpNumThreads: 1,
