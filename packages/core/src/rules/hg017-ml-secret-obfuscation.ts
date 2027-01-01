@@ -99,6 +99,29 @@ export async function runHg017Ml(
       collectJsonPairs(record.json.root, rel, harnesses, record.lineIndex, candidates);
     } else if ((isCodexConfigToml(rel) || isCodexAgentToml(rel)) && record.toml?.ok && record.toml.value) {
       collectTomlPairs(record.toml.value, [], rel, record.file.text, record.lineIndex, harnesses, candidates);
+    } else if (
+      (record.baseName === ".env" || record.baseName.startsWith(".env.")) &&
+      record.baseName !== ".env.example" &&
+      record.baseName !== ".env.sample" &&
+      record.baseName !== ".env.template"
+    ) {
+      const envLines = record.file.text.split(/\r?\n/);
+      for (let idx = 0; idx < envLines.length; idx++) {
+        const line = (envLines[idx] ?? "").trim();
+        if (!line || line.startsWith("#")) continue;
+        const eq = line.indexOf("=");
+        if (eq <= 0) continue;
+        const k = line.slice(0, eq).replace(/^export\s+/, "").trim();
+        const rawVal = line.slice(eq + 1).trim();
+        if (!k || !rawVal) continue;
+        candidates.push({
+          file: rel,
+          harnesses: ["generic"],
+          keyName: k,
+          sampleText: `${k} = ${rawVal.startsWith('"') || rawVal.startsWith("'") ? rawVal : JSON.stringify(rawVal)}`,
+          location: record.lineIndex.lineLocation(rel, idx + 1),
+        });
+      }
     }
   }
 

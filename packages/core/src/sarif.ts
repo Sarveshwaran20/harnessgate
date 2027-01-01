@@ -156,6 +156,14 @@ export const RULE_METADATA: Record<string, SarifRuleMetadata> = {
       "Offline ONNX RoPE+SwiGLU Transformer classifier detected unrestricted wildcard tool grants, sensitive host path permissions, or disabled sandbox/approval policies.",
     defaultLevel: "error",
   },
+  "HG-019": {
+    id: "HG-019",
+    name: "VibeCodeSecurityPitfall",
+    shortDescription: "Insecure pattern in vibe-coded source, .env, or package scripts",
+    fullDescription:
+      "Detects unsafe dynamic code execution, shell interpolation, TLS bypass, unsafe deserialization, SQL interpolation, wildcard CORS, and hardcoded credentials in general project files.",
+    defaultLevel: "error",
+  },
 };
 
 export function severityToSarifLevel(severity: Severity): SarifLevel {

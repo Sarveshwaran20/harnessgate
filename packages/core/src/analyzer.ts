@@ -67,7 +67,11 @@ function buildContext(
       lineIndex: new LineIndex(file.text),
     };
 
-    if (isClaudeSettingsFile(file.relativePath) || isGitHubHooksFile(file.relativePath) || isMcpJsonFile(file.relativePath)) {
+    if (
+      isClaudeSettingsFile(file.relativePath) ||
+      isGitHubHooksFile(file.relativePath) ||
+      isMcpJsonFile(file.relativePath)
+    ) {
       const json = parseJsoncSafe(file.text);
       record.json = json;
       if (!json.ok) {
@@ -75,6 +79,11 @@ function buildContext(
           relativePath: file.relativePath,
           reason: "unparseable-jsonc",
         });
+      }
+    } else if (record.baseName === "package.json" || record.baseName === "opencode.json" || /(?:^|\/)\.gemini\/settings\.json$/.test(file.relativePath)) {
+      const json = parseJsoncSafe(file.text);
+      if (json.ok) {
+        record.json = json;
       }
     } else if (isCodexConfigToml(file.relativePath) || isCodexAgentToml(file.relativePath)) {
       const toml = parseTomlSafe(file.text);
@@ -142,6 +151,7 @@ function finalizeResult(
 
   return {
     schemaVersion: "1.0.0",
+    ...(options.scanMode ? { scanMode: options.scanMode } : {}),
     scannedFileCount: records.length,
     skippedFiles,
     graph,

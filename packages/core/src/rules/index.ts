@@ -18,6 +18,7 @@ import { runHg015Ml } from "./hg015-ml-prompt-injection.js";
 import { runHg016Ml } from "./hg016-ml-command-risk.js";
 import { runHg017Ml } from "./hg017-ml-secret-obfuscation.js";
 import { runHg018Ml } from "./hg018-ml-permission-escalation.js";
+import { runHg019 } from "./hg019-vibe-code.js";
 
 export type RuleRunner = (ctx: RuleContext) => Finding[];
 
@@ -36,6 +37,7 @@ export const CORE_RULES: readonly RuleRunner[] = [
   runHg012,
   runHg013,
   runHg014,
+  runHg019,
 ];
 
 export {
@@ -57,4 +59,5 @@ export {
   runHg016Ml,
   runHg017Ml,
   runHg018Ml,
+  runHg019,
 };

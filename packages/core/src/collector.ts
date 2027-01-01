@@ -3,8 +3,76 @@ import * as path from "node:path";
 import type { CollectOptions, CollectResult, FileInput, SkippedFile } from "./types.js";
 
 export const DEFAULT_MAX_FILE_BYTES = 2_097_152; // 2 MiB
+export const DEFAULT_MAX_PROJECT_FILES = 500;
 
 const SKIPPED_DIRS = new Set([".git", "node_modules"]);
+const PROJECT_SKIPPED_DIRS = new Set([
+  ".git",
+  "node_modules",
+  ".venv",
+  "venv",
+  "__pycache__",
+  ".next",
+  "dist",
+  "build",
+  "coverage",
+  ".pnpm-store",
+  ".turbo",
+  "target",
+  ".svelte-kit",
+  ".nuxt",
+  "out",
+]);
+
+const VIBE_RULE_FILENAMES = new Set([
+  ".cursorrules",
+  ".windsurfrules",
+  ".clinerules",
+  "CONVENTIONS.md",
+  "opencode.json",
+  "package.json",
+  "pyproject.toml",
+  ".npmrc",
+  ".pypirc",
+  ".replit",
+  "docker-compose.yml",
+  "docker-compose.yaml",
+  "compose.yml",
+  "compose.yaml",
+]);
+
+const VIBE_CODE_EXTENSIONS = new Set([
+  ".ts",
+  ".tsx",
+  ".mts",
+  ".cts",
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".cjs",
+  ".py",
+  ".sh",
+  ".bash",
+  ".zsh",
+  ".ps1",
+  ".yml",
+  ".yaml",
+  ".toml",
+  ".json",
+  ".jsonc",
+  ".md",
+]);
+
+const IGNORED_LOCKFILES = new Set([
+  "pnpm-lock.yaml",
+  "package-lock.json",
+  "yarn.lock",
+  "bun.lock",
+  "bun.lockb",
+  "uv.lock",
+  "poetry.lock",
+  "Cargo.lock",
+]);
 
 const ROOT_OR_PACKAGE_FILES = new Set([
   "AGENTS.md",
@@ -113,6 +181,46 @@ export function isTargetHarnessFile(posixRelativePath: string): boolean {
 }
 
 /**
+ * Checks whether a POSIX relative path should be scanned in general
+ * project / vibe-coded mode (`.env*`, vibe-coding rules, manifests, CI, source code).
+ */
+export function isVibeProjectFile(posixRelativePath: string): boolean {
+  if (!posixRelativePath || posixRelativePath.endsWith("/")) {
+    return false;
+  }
+  const segments = posixRelativePath.split("/");
+  if (segments.some((seg) => seg === "" || PROJECT_SKIPPED_DIRS.has(seg))) {
+    return false;
+  }
+  if (isTargetHarnessFile(posixRelativePath)) {
+    return true;
+  }
+
+  const fileName = segments[segments.length - 1]!;
+  if (IGNORED_LOCKFILES.has(fileName) || fileName.endsWith(".min.js") || fileName.endsWith(".min.css")) {
+    return false;
+  }
+
+  if (
+    VIBE_RULE_FILENAMES.has(fileName) ||
+    fileName === ".env" ||
+    fileName.startsWith(".env.") ||
+    /(?:^|\/)\.gemini\/settings\.json$/.test(posixRelativePath) ||
+    /(?:^|\/)\.opencode\/.+\.(?:json|jsonc|md)$/.test(posixRelativePath) ||
+    /(?:^|\/)\.github\/workflows\/.+\.ya?ml$/.test(posixRelativePath)
+  ) {
+    return true;
+  }
+
+  const dotIdx = fileName.lastIndexOf(".");
+  if (dotIdx !== -1) {
+    const ext = fileName.slice(dotIdx).toLowerCase();
+    return VIBE_CODE_EXTENSIONS.has(ext);
+  }
+  return false;
+}
+
+/**
  * Verifies that `targetRealPath` resides strictly within `rootRealPath`.
  */
 export function isWithinRoot(rootRealPath: string, targetRealPath: string): boolean {
@@ -136,6 +244,11 @@ export function toPosixPath(relativePath: string): string {
  */
 export function collectFiles(rootDir: string, options: CollectOptions = {}): CollectResult {
   const maxFileBytes = options.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES;
+  const mode = options.mode ?? "harness";
+  const maxFiles = options.maxFiles ?? (mode === "project" ? DEFAULT_MAX_PROJECT_FILES : Number.POSITIVE_INFINITY);
+  const skippedDirSet = mode === "project" ? PROJECT_SKIPPED_DIRS : SKIPPED_DIRS;
+  const fileMatcher = mode === "project" ? isVibeProjectFile : isTargetHarnessFile;
+
   if (!Number.isFinite(maxFileBytes) || maxFileBytes < 0) {
     throw new CollectorError(`Invalid maxFileBytes value: ${String(options.maxFileBytes)}`);
   }
@@ -180,7 +293,7 @@ export function collectFiles(rootDir: string, options: CollectOptions = {}): Col
 
     for (const entry of entries) {
       const name = entry.name;
-      if (SKIPPED_DIRS.has(name)) {
+      if (skippedDirSet.has(name)) {
         continue;
       }
 
@@ -192,7 +305,7 @@ export function collectFiles(rootDir: string, options: CollectOptions = {}): Col
       try {
         lstat = fs.lstatSync(entryLogicalPath);
       } catch {
-        if (isTargetHarnessFile(posixRelPath)) {
+        if (fileMatcher(posixRelPath)) {
           skippedFiles.push({ relativePath: posixRelPath, reason: "read-error" });
         }
         continue;
@@ -203,7 +316,7 @@ export function collectFiles(rootDir: string, options: CollectOptions = {}): Col
       try {
         realTargetPath = fs.realpathSync(entryLogicalPath);
       } catch {
-        if (isSymlink || isTargetHarnessFile(posixRelPath)) {
+        if (isSymlink || fileMatcher(posixRelPath)) {
           skippedFiles.push({ relativePath: posixRelPath, reason: "broken-symlink" });
         }
         continue;
@@ -216,7 +329,7 @@ export function collectFiles(rootDir: string, options: CollectOptions = {}): Col
         } catch {
           targetIsDir = false;
         }
-        if (targetIsDir || isTargetHarnessFile(posixRelPath)) {
+        if (targetIsDir || fileMatcher(posixRelPath)) {
           skippedFiles.push({ relativePath: posixRelPath, reason: "symlink-escape" });
         }
         continue;
@@ -226,7 +339,7 @@ export function collectFiles(rootDir: string, options: CollectOptions = {}): Col
       try {
         targetStat = fs.statSync(realTargetPath);
       } catch {
-        if (isTargetHarnessFile(posixRelPath)) {
+        if (fileMatcher(posixRelPath)) {
           skippedFiles.push({ relativePath: posixRelPath, reason: "read-error" });
         }
         continue;
@@ -245,7 +358,12 @@ export function collectFiles(rootDir: string, options: CollectOptions = {}): Col
         continue;
       }
 
-      if (!isTargetHarnessFile(posixRelPath)) {
+      if (!fileMatcher(posixRelPath)) {
+        continue;
+      }
+
+      if (files.length >= maxFiles) {
+        skippedFiles.push({ relativePath: posixRelPath, reason: "project-file-cap" });
         continue;
       }
 

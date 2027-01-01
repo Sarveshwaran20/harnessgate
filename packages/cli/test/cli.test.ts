@@ -151,7 +151,7 @@ describe("harnessgate CLI", () => {
     const noBanner = await captureCli(["scan", path.join(FIXTURES_DIR, "benign-monorepo"), "--no-banner", "--no-color"]);
     expect(noBanner.code).toBe(0);
     expect(noBanner.stdout).not.toContain("HarnessGate CLI v0.1.0");
-    expect(noBanner.stdout).toContain("Scanned Config Files (8)");
+    expect(noBanner.stdout).toContain("Scanned Files (8)");
     expect(noBanner.stdout).toContain("CLAUDE.md");
     expect(noBanner.stdout).toContain("+-- Scan Summary");
     expect(noBanner.stdout).not.toContain("\x1b[");
@@ -166,7 +166,7 @@ describe("harnessgate CLI", () => {
     expect(docJson.code).toBe(0);
     const parsed = JSON.parse(docJson.stdout) as { onnxReady: boolean; ruleCount: number };
     expect(parsed.onnxReady).toBe(true);
-    expect(parsed.ruleCount).toBe(18);
+    expect(parsed.ruleCount).toBe(19);
   });
 
   it("supports interactive wizard prompting which repo to scan", async () => {
@@ -182,8 +182,26 @@ describe("harnessgate CLI", () => {
     expect(code).toBe(0);
     const joined = stdout.join("\n");
     expect(joined).toContain("Interactive Menu");
-    expect(joined).toContain("Scanned Config Files (8)");
+    expect(joined).toContain("Scanned Files (8)");
     expect(joined).toContain("Summary: scanned 8 file(s)");
+  });
+
+  it("auto-falls back to Vibe/Project scan on normal repos without CLAUDE.md/AGENTS.md", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hg-vibe-repo-"));
+    tempDirs.push(tmp);
+    fs.mkdirSync(path.join(tmp, "src"), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmp, "src", "api.ts"),
+      'const jwtSecret = process.env.JWT_SECRET || "dev-secret";\neval(req.body.code);\n',
+    );
+    fs.writeFileSync(path.join(tmp, ".env"), "OPENAI_API_KEY=sk-proj-fakeSecretValue9876543210abcd\n");
+
+    const res = await captureCli(["scan", tmp, "--no-banner", "--no-color"]);
+    expect(res.code).toBe(1);
+    expect(res.stdout).toContain("switched to Vibe/Project Scan");
+    expect(res.stdout).toContain("HG-019");
+    expect(res.stdout).toContain("src/api.ts");
+    expect(res.stdout).toContain(".env");
   });
 
   it("runs compiled bin entrypoint with real process exit codes 0, 1, 2", () => {

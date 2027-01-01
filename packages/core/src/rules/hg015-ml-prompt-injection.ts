@@ -10,7 +10,11 @@ function isInstructionOrRuleMarkdown(rel: string): boolean {
     base === "AGENTS.override.md" ||
     base === "CLAUDE.md" ||
     base === "CLAUDE.local.md" ||
-    base === "GEMINI.md"
+    base === "GEMINI.md" ||
+    base === ".cursorrules" ||
+    base === ".windsurfrules" ||
+    base === ".clinerules" ||
+    base === "CONVENTIONS.md"
   ) {
     return true;
   }
@@ -18,6 +22,7 @@ function isInstructionOrRuleMarkdown(rel: string): boolean {
     isSkillOrCommandOrAgentMarkdown(rel) ||
     /(?:^|\/)\.claude\/rules\/.+\.md$/.test(rel) ||
     /(?:^|\/)\.cursor\/rules\/.+\.mdc$/.test(rel) ||
+    /(?:^|\/)\.opencode\/.+\.md$/.test(rel) ||
     /(?:^|\/)\.github\/copilot-instructions\.md$/.test(rel) ||
     /(?:^|\/)\.github\/instructions\/.+\.instructions\.md$/.test(rel)
   );

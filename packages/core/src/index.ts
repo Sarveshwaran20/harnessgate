@@ -2,8 +2,10 @@ export * from "./types.js";
 export {
   CollectorError,
   DEFAULT_MAX_FILE_BYTES,
+  DEFAULT_MAX_PROJECT_FILES,
   collectFiles,
   isTargetHarnessFile,
+  isVibeProjectFile,
   isWithinRoot,
   toPosixPath,
 } from "./collector.js";

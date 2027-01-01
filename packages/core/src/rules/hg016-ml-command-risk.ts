@@ -123,6 +123,23 @@ export async function runHg016Ml(
         }
       }
     }
+
+    if (record.baseName === "package.json" && record.json?.ok && record.json.root) {
+      const scriptsNode = findNodeAtLocation(record.json.root, ["scripts"]);
+      if (scriptsNode?.type === "object" && scriptsNode.children) {
+        for (const prop of scriptsNode.children) {
+          if (prop.type !== "property" || !prop.children?.[1] || prop.children[1].type !== "string") continue;
+          const valStr = String(prop.children[1].value).trim();
+          if (!valStr) continue;
+          candidates.push({
+            file: rel,
+            harnesses: ["generic"],
+            commandText: valStr,
+            location: jsonNodeLocation(rel, record.lineIndex, prop.children[1], true),
+          });
+        }
+      }
+    }
   }
 
   if (candidates.length === 0) {

@@ -40,6 +40,7 @@
 | `HG-016` | execution | medium / high / critical | Offline ONNX `RoPE` + `SwiGLU` Res-SE-CNN shell, hook & MCP command risk detector |
 | `HG-017` | secrets / exfiltration / unicode | high / critical | Offline ONNX `RoPE` + `RMSNorm` + `SwiGLU` Fusion credential, exfiltration & obfuscation detector |
 | `HG-018` | execution | high / critical | Offline ONNX `RoPE` + `RMSNorm` + `SwiGLU` Transformer permission & sandbox escalation detector |
+| `HG-019` | execution / secrets / exfiltration | medium / high / critical | Vibe-coded repo & general project checks (`.env`, `package.json`, `eval`/shell/TLS/SQL/JWT/CORS) |
 
 ## CLI Usage
 
@@ -52,6 +53,7 @@ harnessgate doctor [--format table|json]
 ```
 
 Options:
+- `--deep`, `--vibe` (scan `.env*`, `.cursorrules`, `package.json`, CI workflows & source code; also auto-enabled when no `CLAUDE.md`/`AGENTS.md`/`.mcp.json` exist)
 - `--format table|json|sarif` (default: `table`)
 - `--min-severity info|low|medium|high|critical`
 - `--fail-on info|low|medium|high|critical|none` (default: `high`)

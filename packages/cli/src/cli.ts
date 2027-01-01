@@ -44,6 +44,7 @@ export interface ParsedScanOptions {
   maxFileBytes: number;
   noInlineSuppressions: boolean;
   disableMl: boolean;
+  deep: boolean;
   noBanner: boolean;
   noColor: boolean;
 }
@@ -96,6 +97,7 @@ export function getHelpText(noColor = false, noBanner = false): string {
       "  harnessgate doctor [options]            Verify runtime, ONNX models & status",
       "",
       "Scan Options:",
+      "  --deep, --vibe                          Scan .env, package.json, CI & source code too",
       "  --format <table|json|sarif>             Output format (default: table)",
       "  --min-severity <level>                  Display filter: info|low|medium|high|critical",
       "  --fail-on <level|none>                  CI failure threshold (default: high)",
@@ -249,6 +251,7 @@ export function parseCliArgs(argv: string[]): {
   let maxFileBytes = DEFAULT_MAX_FILE_BYTES;
   let noInlineSuppressions = false;
   let disableMl = false;
+  let deep = false;
   let noBanner = false;
   let noColor = false;
 
@@ -330,6 +333,14 @@ export function parseCliArgs(argv: string[]): {
         disableMl = true;
         break;
 
+      case "--deep":
+      case "--vibe":
+        if (arg.includes("=")) {
+          throw new CliUsageError(`${flagName} does not take a value.`);
+        }
+        deep = true;
+        break;
+
       case "--no-banner":
         if (arg.includes("=")) {
           throw new CliUsageError("--no-banner does not take a value.");
@@ -360,6 +371,7 @@ export function parseCliArgs(argv: string[]): {
       maxFileBytes,
       noInlineSuppressions,
       disableMl,
+      deep,
       noBanner,
       noColor,
     },
@@ -375,6 +387,8 @@ function formatTable(
   displayedFindings: Finding[],
   scannedPaths: readonly string[],
   opts: ParsedScanOptions,
+  scanMode: "harness" | "project",
+  autoFallback: boolean,
   elapsedMs: number,
   theme: AnsiTheme,
 ): string {
@@ -382,6 +396,15 @@ function formatTable(
 
   if (!opts.noBanner) {
     lines.push(renderLogoBanner(CLI_VERSION, theme));
+    lines.push("");
+  }
+
+  if (autoFallback) {
+    lines.push(
+      theme.enabled
+        ? `${theme.cyan}[INFO]${theme.reset} No CLAUDE.md/AGENTS.md/.mcp.json found — switched to Vibe/Project Scan (.env, package.json, CI & source code).`
+        : "[INFO] No CLAUDE.md/AGENTS.md/.mcp.json found — switched to Vibe/Project Scan (.env, package.json, CI & source code).",
+    );
     lines.push("");
   }
 
@@ -425,8 +448,9 @@ function formatTable(
     counts[f.severity]++;
   }
 
+  const modeLabel = scanMode === "project" ? "Vibe/Project + AI Configs" : "AI Harness Configs";
   const summaryRows = [
-    `Target:   ${sanitizeText(opts.targetPath)} (${opts.disableMl ? "Static rules only" : "Static + ONNX-ML"}) in ${elapsedMs.toFixed(1)} ms`,
+    `Target:   ${sanitizeText(opts.targetPath)} (${modeLabel}, ${opts.disableMl ? "Static only" : "Static + ONNX-ML"}) in ${elapsedMs.toFixed(1)} ms`,
     `Severity: critical=${counts.critical}  high=${counts.high}  medium=${counts.medium}  low=${counts.low}  info=${counts.info}`,
     `Summary: scanned ${result.scannedFileCount} file(s), ${totalFindings} finding(s) (${activeCount} active, ${suppressedCount} suppressed), ${result.skippedFiles.length} skipped.`,
   ];
@@ -435,9 +459,9 @@ function formatTable(
   if (scannedPaths.length > 0) {
     const shown = scannedPaths.slice(0, 20).map((p) => `  - ${sanitizeText(p)}`);
     if (scannedPaths.length > 20) {
-      shown.push(`  ... and ${scannedPaths.length - 20} more config file(s)`);
+      shown.push(`  ... and ${scannedPaths.length - 20} more file(s)`);
     }
-    lines.push(renderBoxSection(`Scanned Config Files (${scannedPaths.length})`, shown, theme));
+    lines.push(renderBoxSection(`Scanned Files (${scannedPaths.length})`, shown, theme));
     lines.push("");
   }
   lines.push(renderBoxSection("Scan Summary", summaryRows, theme));
@@ -532,7 +556,7 @@ async function runDoctor(opts: ParsedDoctorOptions, io: CliIo): Promise<number> 
 
   const envRows = [
     `Node Runtime: ${process.version} (${process.platform}/${process.arch})`,
-    `Rule Engine:  ${ruleCount} rules (HG-001..HG-014 static, HG-015..HG-018 ONNX-ML)`,
+    `Rule Engine:  ${ruleCount} rules (HG-001..HG-014 + HG-019 static, HG-015..HG-018 ONNX-ML)`,
     `ONNX Runtime: ${statusTag}${onnxReady ? ` (4 sessions loaded in ${loadMs.toFixed(1)} ms)` : ` (${onnxError ?? "unavailable"})`}`,
     `Models Dir:   ${modelsDir}`,
   ];
@@ -601,7 +625,7 @@ async function runInteractiveWizard(
         .toLowerCase();
       const extraFlags = mlAnswer === "n" || mlAnswer === "no" ? ["--no-ml"] : [];
       return runCli(
-        ["scan", target, "--fail-on", "none", ...extraFlags, ...flagArgs],
+        ["scan", target, "--deep", "--fail-on", "none", ...extraFlags, ...flagArgs],
         io,
       );
     }
@@ -676,9 +700,10 @@ export async function runCli(
       return 2;
     }
 
+    const mlRules = new Set(["HG-015", "HG-016", "HG-017", "HG-018"]);
     const enriched = filtered.map((r) => ({
       ...r,
-      engine: Number(r.id.slice(3)) >= 15 ? "onnx-ml" : "deterministic",
+      engine: mlRules.has(r.id) ? "onnx-ml" : "deterministic",
     }));
 
     if (rOpts.format === "json") {
@@ -717,8 +742,24 @@ export async function runCli(
   const start = performance.now();
   let result: ScanResult;
   let scannedPaths: string[] = [];
+  let scanMode: "harness" | "project" = opts.deep ? "project" : "harness";
+  let autoFallback = false;
   try {
-    const collected = collectFiles(opts.targetPath, { maxFileBytes: opts.maxFileBytes });
+    let collected = collectFiles(opts.targetPath, {
+      maxFileBytes: opts.maxFileBytes,
+      mode: scanMode,
+    });
+    if (!opts.deep && collected.files.length === 0) {
+      const projectCollected = collectFiles(opts.targetPath, {
+        maxFileBytes: opts.maxFileBytes,
+        mode: "project",
+      });
+      if (projectCollected.files.length > 0 || projectCollected.skippedFiles.length > collected.skippedFiles.length) {
+        collected = projectCollected;
+        scanMode = "project";
+        autoFallback = true;
+      }
+    }
     scannedPaths = collected.files.map((f) => f.relativePath).sort();
     result = await analyzeFilesAsync(collected.files, {
       maxFileBytes: opts.maxFileBytes,
@@ -726,6 +767,7 @@ export async function runCli(
       noInlineSuppressions: opts.noInlineSuppressions,
       disableMl: opts.disableMl,
       skippedFiles: collected.skippedFiles,
+      scanMode,
     });
   } catch (err) {
     const message =
@@ -756,7 +798,18 @@ export async function runCli(
       io.stdout(JSON.stringify(toSarif(displayResult), null, 2));
       break;
     case "table":
-      io.stdout(formatTable(result, displayedFindings, scannedPaths, opts, elapsedMs, theme));
+      io.stdout(
+        formatTable(
+          result,
+          displayedFindings,
+          scannedPaths,
+          opts,
+          scanMode,
+          autoFallback,
+          elapsedMs,
+          theme,
+        ),
+      );
       break;
   }
 

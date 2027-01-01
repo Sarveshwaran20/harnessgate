@@ -86,6 +86,7 @@ export interface SkippedFile {
 
 export interface ScanResult {
   schemaVersion: "1.0.0";
+  scanMode?: "harness" | "project";
   scannedFileCount: number;
   skippedFiles: SkippedFile[];
   graph: HarnessGraph;
@@ -95,6 +96,8 @@ export interface ScanResult {
 
 export interface CollectOptions {
   maxFileBytes?: number;
+  mode?: "harness" | "project";
+  maxFiles?: number;
 }
 
 export interface CollectResult {
@@ -109,4 +112,5 @@ export interface AnalyzeOptions {
   skippedFiles?: SkippedFile[];
   disableMl?: boolean;
   modelsDir?: string;
+  scanMode?: "harness" | "project";
 }
