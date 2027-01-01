@@ -17,6 +17,7 @@ import { runHg014 } from "./hg014-inventory.js";
 import { runHg015Ml } from "./hg015-ml-prompt-injection.js";
 import { runHg016Ml } from "./hg016-ml-command-risk.js";
 import { runHg017Ml } from "./hg017-ml-secret-obfuscation.js";
+import { runHg018Ml } from "./hg018-ml-permission-escalation.js";
 
 export type RuleRunner = (ctx: RuleContext) => Finding[];
 
@@ -55,4 +56,5 @@ export {
   runHg015Ml,
   runHg016Ml,
   runHg017Ml,
+  runHg018Ml,
 };

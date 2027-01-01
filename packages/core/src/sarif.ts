@@ -148,6 +148,14 @@ export const RULE_METADATA: Record<string, SarifRuleMetadata> = {
       "Offline ONNX Hybrid Fusion classifier detected potential hardcoded secrets, traffic exfiltration overrides, or obfuscated Unicode/encoded payloads.",
     defaultLevel: "error",
   },
+  "HG-018": {
+    id: "HG-018",
+    name: "MlPermissionEscalation",
+    shortDescription: "ONNX ML classifier detected excessive agent permissions or sandbox bypass",
+    fullDescription:
+      "Offline ONNX RoPE+SwiGLU Transformer classifier detected unrestricted wildcard tool grants, sensitive host path permissions, or disabled sandbox/approval policies.",
+    defaultLevel: "error",
+  },
 };
 
 export function severityToSarifLevel(severity: Severity): SarifLevel {

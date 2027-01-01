@@ -1,6 +1,7 @@
 import {
   CollectorError,
   DEFAULT_MAX_FILE_BYTES,
+  RULE_METADATA,
   analyzeFilesAsync,
   collectFiles,
   sanitizeText,
@@ -31,6 +32,11 @@ export interface ParsedScanOptions {
   disableMl: boolean;
 }
 
+export interface ParsedRulesOptions {
+  format: "table" | "json";
+  ruleId?: string;
+}
+
 const SEVERITY_RANK: Record<Severity, number> = {
   info: 0,
   low: 1,
@@ -55,15 +61,16 @@ export function getHelpText(): string {
     "",
     "Usage:",
     "  harnessgate scan [path] [options]",
+    "  harnessgate rules [--format table|json] [--id <RULE_ID>]",
     "",
-    "Options:",
+    "Scan Options:",
     "  --format <table|json|sarif>       Output format (default: table)",
     "  --min-severity <level>            Display filter: info|low|medium|high|critical",
     "  --fail-on <level|none>            CI failure threshold (default: high)",
     "  --ignore-rule <ID>                Ignore rule ID (repeatable, e.g. HG-014)",
     "  --max-file-bytes <n>              Max file size in bytes (default: 2097152)",
     "  --no-inline-suppressions          Ignore harnessgate-disable-next-line comments",
-    "  --no-ml                           Disable offline ONNX ML rules (HG-015..HG-017)",
+    "  --no-ml                           Disable offline ONNX ML rules (HG-015..HG-018)",
     "  -h, --help                        Show help",
     "  -v, --version                     Show version",
     "",
@@ -87,9 +94,13 @@ function takeFlagValue(argv: string[], idx: number, flag: string): { value: stri
   return { value: next, nextIdx: idx + 1 };
 }
 
-export function parseCliArgs(argv: string[]): { action: "help" | "version" | "scan"; options?: ParsedScanOptions } {
+export function parseCliArgs(argv: string[]): {
+  action: "help" | "version" | "scan" | "rules";
+  options?: ParsedScanOptions;
+  rulesOptions?: ParsedRulesOptions;
+} {
   if (argv.length === 0) {
-    throw new CliUsageError("Missing command. Run `harnessgate scan [path]` or `--help`.");
+    throw new CliUsageError('Missing command. Run `harnessgate scan [path]` or `--help`.');
   }
 
   if (argv.includes("--help") || argv.includes("-h")) {
@@ -100,8 +111,47 @@ export function parseCliArgs(argv: string[]): { action: "help" | "version" | "sc
   }
 
   const command = argv[0];
+  if (command === "rules") {
+    let format: "table" | "json" = "table";
+    let ruleId: string | undefined;
+    for (let i = 1; i < argv.length; i++) {
+      const arg = argv[i]!;
+      if (!arg.startsWith("-")) {
+        if (ruleId !== undefined) {
+          throw new CliUsageError(`Unexpected extra argument "${arg}".`);
+        }
+        ruleId = arg.trim().toUpperCase();
+        continue;
+      }
+      const flagName = arg.includes("=") ? arg.slice(0, arg.indexOf("=")) : arg;
+      switch (flagName) {
+        case "--format": {
+          const { value, nextIdx } = takeFlagValue(argv, i, "--format");
+          i = nextIdx;
+          if (value !== "table" && value !== "json") {
+            throw new CliUsageError(`Invalid --format "${value}" for rules. Expected table or json.`);
+          }
+          format = value;
+          break;
+        }
+        case "--id": {
+          const { value, nextIdx } = takeFlagValue(argv, i, "--id");
+          i = nextIdx;
+          if (!value.trim()) {
+            throw new CliUsageError("--id requires a non-empty rule ID.");
+          }
+          ruleId = value.trim().toUpperCase();
+          break;
+        }
+        default:
+          throw new CliUsageError(`Unknown flag "${flagName}".`);
+      }
+    }
+    return { action: "rules", rulesOptions: { format, ruleId } };
+  }
+
   if (command !== "scan") {
-    throw new CliUsageError(`Unknown command "${command}". Expected "scan".`);
+    throw new CliUsageError(`Unknown command "${command}". Expected "scan" or "rules".`);
   }
 
   let targetPath: string | undefined;
@@ -292,6 +342,41 @@ export async function runCli(
 
   if (parsed.action === "version") {
     io.stdout(CLI_VERSION);
+    return 0;
+  }
+
+  if (parsed.action === "rules") {
+    const rOpts = parsed.rulesOptions!;
+    const allRules = Object.values(RULE_METADATA).sort((a, b) => a.id.localeCompare(b.id));
+    const filtered = rOpts.ruleId ? allRules.filter((r) => r.id === rOpts.ruleId) : allRules;
+    if (rOpts.ruleId && filtered.length === 0) {
+      io.stderr(`Error: Unknown rule ID "${sanitizeText(rOpts.ruleId)}".`);
+      return 2;
+    }
+
+    const enriched = filtered.map((r) => ({
+      ...r,
+      engine: Number(r.id.slice(3)) >= 15 ? "onnx-ml" : "deterministic",
+    }));
+
+    if (rOpts.format === "json") {
+      io.stdout(JSON.stringify(enriched, null, 2));
+      return 0;
+    }
+
+    const lines: string[] = [
+      `HarnessGate Rules Catalog (${enriched.length} rule${enriched.length === 1 ? "" : "s"})`,
+      "",
+    ];
+    for (const r of enriched) {
+      const badge = r.engine === "onnx-ml" ? "[ONNX-ML]" : "[STATIC] ";
+      lines.push(`${r.id}  ${badge}  ${r.defaultLevel.toUpperCase().padEnd(7)}  ${r.name}`);
+      lines.push(`        ${r.shortDescription}`);
+      if (rOpts.ruleId) {
+        lines.push(`        Details: ${r.fullDescription}`);
+      }
+    }
+    io.stdout(lines.join("\n"));
     return 0;
   }
 

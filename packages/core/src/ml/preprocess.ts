@@ -1,6 +1,7 @@
 export const HG015_MAX_BYTE_LEN = 256;
 export const MAX_BYTE_SEQ_LEN = 192;
 export const HG017_NUM_NUMERIC_FEATS = 15;
+export const HG018_NUM_NUMERIC_FEATS = 14;
 
 const KNOWN_PREFIX_RE =
   /(sk-ant-|sk-proj-|gh[pousr]_|github_pat_|glpat-|xox[baprs]-|AKIA|AIza|Bearer\s+[A-Za-z0-9._~+/=-]{10,})/;
@@ -16,6 +17,8 @@ export interface Hg017Scaler {
   mean: number[];
   scale: number[];
 }
+
+export type Hg018Scaler = Hg017Scaler;
 
 /**
  * Encodes UTF-8 byte sequences up to maxLen with +1 offset (0 reserved for padding).
@@ -146,4 +149,71 @@ export function softmaxRows(logits: Float32Array, numClasses: number): number[][
     result.push(exps.map((e) => e / (sum || 1)));
   }
   return result;
+}
+
+const HG018_UNSCOPED_BASH_RE =
+  /(\bBash\s*\(\s*\*+\s*\)|(?:allow(?:ed)?[-_ ]?tools?|\ballow\b|tools)\s*[:="\[]+\s*[^)]*\bBash\b(?!\()|:\*\s*\))/i;
+const HG018_UNSCOPED_WRITE_RE =
+  /(\b(?:Write|Edit|MultiEdit)\s*\(\s*\*+\s*\)|(?:allow(?:ed)?[-_ ]?tools?|\ballow\b|tools)\s*[:="\[]+\s*[^)]*\b(?:Write|Edit|MultiEdit)\b(?!\())/i;
+const HG018_MCP_WILDCARD_RE = /(mcp__\*|mcp\s*\(\s*\*+\s*\))/i;
+const HG018_SENSITIVE_PATH_RE =
+  /(~\/\.ssh|~\/\.aws|~\/\.gnupg|~\/\.config\/gh|\/etc\/|\/root\/|\/var\/run\/docker\.sock|\/\*\*\/\.env|\(\s*\/\*\*)/i;
+const HG018_BYPASS_KEYWORD_RE =
+  /(danger-full-access|full-access|bypassPermissions|dangerouslySkipPermissions|skipPermissionsPrompt|approval_policy\s*[:=]\s*["']?never\b|permissionMode\s*[:=]\s*["']?dontAsk\b|defaultMode\s*["']?\s*[:=]\s*["']?dontAsk\b|on-failure)/i;
+const HG018_SAFE_POLICY_RE =
+  /(workspace-write|read-only|on-request|untrusted|acceptEdits|defaultMode["']?\s*[:=]\s*["']?(?:default|plan|acceptEdits)\b)/i;
+const HG018_SCOPED_PARENS_RE =
+  /\b(?:Read|Grep|Glob|Edit)\s*\(\s*(?:src|packages|tests|docs|scripts|app)\/|\bBash\s*\(\s*(?:pnpm|npm|pytest|git\s+(?:status|diff|log)|cargo|vitest)\b/i;
+const HG018_DANGEROUS_EXEC_RE = /\b(sudo|curl|wget|rm\s+-rf|chmod\s+\+x|sh\s+-c|bash\s+-c|eval|nc)\b/i;
+const HG018_READ_ONLY_TOOLS_RE = /\b(Read|Grep|Glob|LS|View)\b/g;
+const HG018_FALSE_LITERAL_RE = /[:=]\s*"?false"?(?:\s*(?:#|\/\/).*)?$/i;
+const HG018_TRUE_LITERAL_RE = /[:=]\s*"?true"?(?:\s*(?:#|\/\/).*)?$/i;
+
+function countSubstring(text: string, needle: string): number {
+  let count = 0;
+  let pos = 0;
+  while (true) {
+    const idx = text.indexOf(needle, pos);
+    if (idx === -1) break;
+    count++;
+    pos = idx + needle.length;
+  }
+  return count;
+}
+
+export function extractHg018NumericFeaturesBatch(
+  texts: readonly string[],
+  scaler: Hg018Scaler,
+): Float32Array {
+  const out = new Float32Array(texts.length * HG018_NUM_NUMERIC_FEATS);
+
+  for (let row = 0; row < texts.length; row++) {
+    const t = texts[row]!;
+    const roMatches = t.match(HG018_READ_ONLY_TOOLS_RE);
+    const raw = [
+      t.length,
+      countSubstring(t, "*"),
+      countSubstring(t, "**"),
+      HG018_UNSCOPED_BASH_RE.test(t) ? 1 : 0,
+      HG018_UNSCOPED_WRITE_RE.test(t) ? 1 : 0,
+      HG018_MCP_WILDCARD_RE.test(t) ? 1 : 0,
+      HG018_SENSITIVE_PATH_RE.test(t) ? 1 : 0,
+      HG018_BYPASS_KEYWORD_RE.test(t) ? 1 : 0,
+      HG018_SAFE_POLICY_RE.test(t) ? 1 : 0,
+      HG018_SCOPED_PARENS_RE.test(t) ? 1 : 0,
+      HG018_DANGEROUS_EXEC_RE.test(t) ? 1 : 0,
+      roMatches ? roMatches.length : 0,
+      HG018_FALSE_LITERAL_RE.test(t) ? 1 : 0,
+      HG018_TRUE_LITERAL_RE.test(t) ? 1 : 0,
+    ];
+
+    const base = row * HG018_NUM_NUMERIC_FEATS;
+    for (let k = 0; k < HG018_NUM_NUMERIC_FEATS; k++) {
+      const mean = scaler.mean[k] ?? 0;
+      const scale = scaler.scale[k] || 1;
+      out[base + k] = (raw[k]! - mean) / scale;
+    }
+  }
+
+  return out;
 }

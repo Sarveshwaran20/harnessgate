@@ -13,7 +13,7 @@ import {
   type ParsedFileRecord,
   type RuleContext,
 } from "./rules/context.js";
-import { CORE_RULES, runHg015Ml, runHg016Ml, runHg017Ml } from "./rules/index.js";
+import { CORE_RULES, runHg015Ml, runHg016Ml, runHg017Ml, runHg018Ml } from "./rules/index.js";
 import { applyInlineSuppressions } from "./suppressions.js";
 import { LineIndex } from "./text.js";
 import type { AnalyzeOptions, FileInput, Finding, ScanResult, Severity, SkippedFile } from "./types.js";
@@ -166,7 +166,7 @@ export function analyzeFiles(
 }
 
 /**
- * Full static + offline ONNX ML/DL analyzer running HG-001..HG-014 plus HG-015..HG-017.
+ * Full static + offline ONNX ML/DL analyzer running HG-001..HG-014 plus HG-015..HG-018.
  */
 export async function analyzeFilesAsync(
   files: readonly FileInput[],
@@ -184,6 +184,7 @@ export async function analyzeFilesAsync(
         ignoreRules.has("HG-015") ? Promise.resolve([]) : runHg015Ml(ctx, options.modelsDir),
         ignoreRules.has("HG-016") ? Promise.resolve([]) : runHg016Ml(ctx, options.modelsDir),
         ignoreRules.has("HG-017") ? Promise.resolve([]) : runHg017Ml(ctx, options.modelsDir),
+        ignoreRules.has("HG-018") ? Promise.resolve([]) : runHg018Ml(ctx, options.modelsDir),
       ]);
       for (const batch of mlFindings) {
         findings.push(...batch);

@@ -12,6 +12,7 @@ export {
   HG015_BGE_MAX_SEQ_LEN,
   getMlSessions,
   predictCommandRisk,
+  predictPermissionEscalation,
   predictPromptInjection,
   predictSecretObfuscation,
   resolveModelsDir,
@@ -21,11 +22,14 @@ export { OfflineWordPieceTokenizer, type WordPieceBatch } from "./ml/wordpiece.j
 export {
   HG015_MAX_BYTE_LEN,
   HG017_NUM_NUMERIC_FEATS,
+  HG018_NUM_NUMERIC_FEATS,
   MAX_BYTE_SEQ_LEN,
   encodeUtf8BytesBatch,
   extractHg017NumericFeaturesBatch,
+  extractHg018NumericFeaturesBatch,
   softmaxRows,
   type Hg017Scaler,
+  type Hg018Scaler,
 } from "./ml/preprocess.js";
 export { buildHarnessGraph } from "./graph.js";
 export {

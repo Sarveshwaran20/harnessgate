@@ -114,7 +114,7 @@
         "harnessgate.enableMl": {
           "type": "boolean",
           "default": true,
-          "description": "Enable offline ONNX ML/DL rules (HG-015..HG-017)."
+          "description": "Enable offline ONNX ML/DL rules (HG-015..HG-018)."
         }
       }
     }

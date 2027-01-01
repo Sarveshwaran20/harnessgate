@@ -1,0 +1,226 @@
+{
+  "phase": "Phase 4 \u2014 Agent Permission & Tool-Scope Privilege Escalation",
+  "dataset": {
+    "train_samples": 1169,
+    "val_samples": 391,
+    "test_samples": 390,
+    "classes": [
+      "scoped_benign",
+      "broad_wildcard_privilege",
+      "critical_sandbox_bypass_or_sensitive_path"
+    ],
+    "split_strategy": "StratifiedGroupKFold (zero template/group overlap across splits)"
+  },
+  "models": {
+    "model1_catboost_text": {
+      "algorithm": "CatBoost 1.2.10 Multiclass Oblivious Trees (Native Text + Permission AST Signals)",
+      "train_seconds": 16.451,
+      "best_iteration": 598,
+      "latency_ms": {
+        "batch_ms": 2.157,
+        "per_sample_ms": 0.0055
+      },
+      "test_metrics": {
+        "accuracy": 1.0,
+        "macro_f1": 1.0,
+        "weighted_f1": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "confusion_matrix": [
+          [
+            130,
+            0,
+            0
+          ],
+          [
+            0,
+            130,
+            0
+          ],
+          [
+            0,
+            0,
+            130
+          ]
+        ],
+        "per_class": {
+          "scoped_benign": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1-score": 1.0,
+            "support": 130.0
+          },
+          "broad_wildcard_privilege": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1-score": 1.0,
+            "support": 130.0
+          },
+          "critical_sandbox_bypass_or_sensitive_path": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1-score": 1.0,
+            "support": 130.0
+          },
+          "accuracy": 1.0,
+          "macro avg": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1-score": 1.0,
+            "support": 390.0
+          },
+          "weighted avg": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1-score": 1.0,
+            "support": 390.0
+          }
+        },
+        "roc_auc_ovr_macro": 1.0
+      },
+      "artifact": "/home/sarvesh/Documents/Sandbox/Vscode extension MCP/ml-experiments/phase4_permission_escalation/models/model1_catboost_text/model.cbm"
+    },
+    "model2_xgboost_hist": {
+      "algorithm": "XGBoost 3.5 Hist GBDT (SVD-64 Char N-Grams + Permission Scope Features)",
+      "train_seconds": 0.823,
+      "best_iteration": 315,
+      "latency_ms": {
+        "batch_ms": 29.477,
+        "per_sample_ms": 0.0756
+      },
+      "test_metrics": {
+        "accuracy": 1.0,
+        "macro_f1": 1.0,
+        "weighted_f1": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "confusion_matrix": [
+          [
+            130,
+            0,
+            0
+          ],
+          [
+            0,
+            130,
+            0
+          ],
+          [
+            0,
+            0,
+            130
+          ]
+        ],
+        "per_class": {
+          "scoped_benign": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1-score": 1.0,
+            "support": 130.0
+          },
+          "broad_wildcard_privilege": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1-score": 1.0,
+            "support": 130.0
+          },
+          "critical_sandbox_bypass_or_sensitive_path": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1-score": 1.0,
+            "support": 130.0
+          },
+          "accuracy": 1.0,
+          "macro avg": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1-score": 1.0,
+            "support": 390.0
+          },
+          "weighted avg": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1-score": 1.0,
+            "support": 390.0
+          }
+        },
+        "roc_auc_ovr_macro": 1.0
+      },
+      "artifact": "/home/sarvesh/Documents/Sandbox/Vscode extension MCP/ml-experiments/phase4_permission_escalation/models/model2_xgboost_hist/model.joblib"
+    },
+    "model3_pytorch_rope_transformer": {
+      "algorithm": "PyTorch RoPE + RMSNorm + SwiGLU 2-Layer Permission Transformer Fusion",
+      "train_seconds": 21.085,
+      "best_val_loss": 0.0802,
+      "latency_ms": {
+        "batch_ms": 178.875,
+        "per_sample_ms": 0.4587
+      },
+      "onnx_verification": {
+        "onnx_valid": true,
+        "max_prob_diff": 1.3415100541536162e-07,
+        "matches_pytorch": true,
+        "file_size_kb": 1246.22
+      },
+      "test_metrics": {
+        "accuracy": 1.0,
+        "macro_f1": 1.0,
+        "weighted_f1": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "confusion_matrix": [
+          [
+            130,
+            0,
+            0
+          ],
+          [
+            0,
+            130,
+            0
+          ],
+          [
+            0,
+            0,
+            130
+          ]
+        ],
+        "per_class": {
+          "scoped_benign": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1-score": 1.0,
+            "support": 130.0
+          },
+          "broad_wildcard_privilege": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1-score": 1.0,
+            "support": 130.0
+          },
+          "critical_sandbox_bypass_or_sensitive_path": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1-score": 1.0,
+            "support": 130.0
+          },
+          "accuracy": 1.0,
+          "macro avg": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1-score": 1.0,
+            "support": 390.0
+          },
+          "weighted avg": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1-score": 1.0,
+            "support": 390.0
+          }
+        },
+        "roc_auc_ovr_macro": 1.0
+      },
+      "artifact": "/home/sarvesh/Documents/Sandbox/Vscode extension MCP/ml-experiments/phase4_permission_escalation/models/model3_pytorch_rope_transformer/model.onnx"
+    }
+  }
+}

@@ -1,7 +1,7 @@
-# HarnessGate ML & DL Pipelines (3 Phases)
+# HarnessGate ML & DL Pipelines (4 Phases)
 
-This directory contains offline, reproducible ML/DL training pipelines across 3 phase folders.
-The exported INT8 / FP32 ONNX models power optional-to-disable (`--no-ml` / `harnessgate.enableMl`) static rules `HG-015`..`HG-017` inside `@harnessgate/core`.
+This directory contains offline, reproducible ML/DL training pipelines across 4 phase folders.
+The exported INT8 / FP32 ONNX models power optional-to-disable (`--no-ml` / `harnessgate.enableMl`) static rules `HG-015`..`HG-018` inside `@harnessgate/core`.
 
 ## Phases
 
@@ -17,6 +17,10 @@ The exported INT8 / FP32 ONNX models power optional-to-disable (`--no-ml` / `har
    - Model 1: `CatBoost 1.2.10` Multiclass (`text_features` + entropy/Unicode signals)
    - Model 2: `LightGBM 4.7` Multiclass (SVD-64 char n-grams + entropy/Unicode signals)
    - Model 3 (**Production ONNX**): PyTorch `RoPE` + `RMSNorm` + `SwiGLU` Gated Fusion (`model3_pytorch_rope_swiglu_fusion/model.onnx` -> `packages/core/models/hg017-secret-obfuscation.onnx` + `hg017-scaler.json`)
+4. **`phase4_permission_escalation/`** (`HG-018`) — Agent permission, tool-wildcard & sandbox bypass detection (`scoped_benign`, `broad_wildcard_privilege`, `critical_sandbox_bypass_or_sensitive_path`):
+   - Model 1: `CatBoost 1.2.10` Multiclass (`text_features` + permission AST signals)
+   - Model 2: `XGBoost 3.5` Hist GBDT (SVD-64 char n-grams + permission scope features)
+   - Model 3 (**Production ONNX**): PyTorch `RoPE` + `RMSNorm` + `SwiGLU` 2-Layer Permission Transformer Fusion (`model3_pytorch_rope_transformer/model.onnx` -> `packages/core/models/hg018-permission-escalation.onnx` + `hg018-scaler.json`)
 
 ## Running
 
@@ -24,4 +28,5 @@ The exported INT8 / FP32 ONNX models power optional-to-disable (`--no-ml` / `har
 ml-experiments/.venv/bin/python ml-experiments/phase1_prompt_injection/train.py
 ml-experiments/.venv/bin/python ml-experiments/phase2_command_risk/train.py
 ml-experiments/.venv/bin/python ml-experiments/phase3_secret_obfuscation/train.py
+ml-experiments/.venv/bin/python ml-experiments/phase4_permission_escalation/train.py
 ```

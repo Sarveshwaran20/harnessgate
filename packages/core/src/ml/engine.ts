@@ -4,11 +4,14 @@ import { fileURLToPath } from "node:url";
 import type * as OrtNamespace from "onnxruntime-node";
 import {
   HG017_NUM_NUMERIC_FEATS,
+  HG018_NUM_NUMERIC_FEATS,
   MAX_BYTE_SEQ_LEN,
   encodeUtf8BytesBatch,
   extractHg017NumericFeaturesBatch,
+  extractHg018NumericFeaturesBatch,
   softmaxRows,
   type Hg017Scaler,
+  type Hg018Scaler,
 } from "./preprocess.js";
 import { OfflineWordPieceTokenizer } from "./wordpiece.js";
 
@@ -19,8 +22,10 @@ export interface MlEngineSessions {
   hg015: OrtNamespace.InferenceSession;
   hg016: OrtNamespace.InferenceSession;
   hg017: OrtNamespace.InferenceSession;
+  hg018: OrtNamespace.InferenceSession;
   tokenizer: OfflineWordPieceTokenizer;
   scaler: Hg017Scaler;
+  hg018Scaler: Hg018Scaler;
 }
 
 function getCurrentModuleDir(): string {
@@ -46,7 +51,9 @@ export function resolveModelsDir(overrideDir?: string): string {
       fs.existsSync(path.join(dir, "hg015-vocab.txt")) &&
       fs.existsSync(path.join(dir, "hg016-command-risk.onnx")) &&
       fs.existsSync(path.join(dir, "hg017-secret-obfuscation.onnx")) &&
-      fs.existsSync(path.join(dir, "hg017-scaler.json"))
+      fs.existsSync(path.join(dir, "hg017-scaler.json")) &&
+      fs.existsSync(path.join(dir, "hg018-permission-escalation.onnx")) &&
+      fs.existsSync(path.join(dir, "hg018-scaler.json"))
     ) {
       return dir;
     }
@@ -74,7 +81,7 @@ export function getMlSessions(modelsDirOverride?: string): Promise<MlEngineSessi
       logSeverityLevel: 3,
     };
 
-    const [hg015, hg016, hg017] = await Promise.all([
+    const [hg015, hg016, hg017, hg018] = await Promise.all([
       ort.InferenceSession.create(
         path.join(modelsDir, "hg015-prompt-injection.onnx"),
         sessionOpts,
@@ -87,6 +94,10 @@ export function getMlSessions(modelsDirOverride?: string): Promise<MlEngineSessi
         path.join(modelsDir, "hg017-secret-obfuscation.onnx"),
         sessionOpts,
       ),
+      ort.InferenceSession.create(
+        path.join(modelsDir, "hg018-permission-escalation.onnx"),
+        sessionOpts,
+      ),
     ]);
 
     const tokenizer = new OfflineWordPieceTokenizer(
@@ -97,7 +108,11 @@ export function getMlSessions(modelsDirOverride?: string): Promise<MlEngineSessi
       fs.readFileSync(path.join(modelsDir, "hg017-scaler.json"), "utf8"),
     ) as Hg017Scaler;
 
-    return { ort, hg015, hg016, hg017, tokenizer, scaler };
+    const hg018Scaler = JSON.parse(
+      fs.readFileSync(path.join(modelsDir, "hg018-scaler.json"), "utf8"),
+    ) as Hg018Scaler;
+
+    return { ort, hg015, hg016, hg017, hg018, tokenizer, scaler, hg018Scaler };
   })();
 
   sessionCache.set(modelsDir, loading);
@@ -144,4 +159,19 @@ export async function predictSecretObfuscation(
   const outputs = await hg017.run({ byte_ids: byteTensor, num_feats: featTensor });
   const logits = outputs.logits?.data as Float32Array;
   return softmaxRows(logits, 4);
+}
+
+export async function predictPermissionEscalation(
+  samples: readonly string[],
+  modelsDirOverride?: string,
+): Promise<number[][]> {
+  if (samples.length === 0) return [];
+  const { ort, hg018, hg018Scaler } = await getMlSessions(modelsDirOverride);
+  const bytes = encodeUtf8BytesBatch(samples);
+  const feats = extractHg018NumericFeaturesBatch(samples, hg018Scaler);
+  const byteTensor = new ort.Tensor("int64", bytes, [samples.length, MAX_BYTE_SEQ_LEN]);
+  const featTensor = new ort.Tensor("float32", feats, [samples.length, HG018_NUM_NUMERIC_FEATS]);
+  const outputs = await hg018.run({ byte_ids: byteTensor, num_feats: featTensor });
+  const logits = outputs.logits?.data as Float32Array;
+  return softmaxRows(logits, 3);
 }

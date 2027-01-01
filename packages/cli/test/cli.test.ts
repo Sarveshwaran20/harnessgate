@@ -120,7 +120,26 @@ describe("harnessgate CLI", () => {
     expect((await captureCli(["scan", "--format", "xml"])).code).toBe(2);
     expect((await captureCli(["scan", "--max-file-bytes", "abc"])).code).toBe(2);
     expect((await captureCli(["scan", "--fail-on"])).code).toBe(2);
-    expect((await captureCli(["scan", path.join(os.tmpdir(), "hg-nonexistent-path-98765")])).code).toBe(2);
+    const badRun = await captureCli(["scan", path.join(os.tmpdir(), "hg-nonexistent-path-98765")]);
+    expect(badRun.code).toBe(2);
+  });
+
+  it("lists all HG-001..HG-018 rules cleanly via `harnessgate rules`", async () => {
+    const table = await captureCli(["rules"]);
+    expect(table.code).toBe(0);
+    expect(table.stdout).toContain("HG-001");
+    expect(table.stdout).toContain("HG-018");
+    expect(table.stdout).toContain("[ONNX-ML]");
+
+    const single = await captureCli(["rules", "--id", "HG-018", "--format", "json"]);
+    expect(single.code).toBe(0);
+    const parsed = JSON.parse(single.stdout) as Array<{ id: string; engine: string }>;
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0]!.id).toBe("HG-018");
+    expect(parsed[0]!.engine).toBe("onnx-ml");
+
+    const unknown = await captureCli(["rules", "--id", "HG-999"]);
+    expect(unknown.code).toBe(2);
   });
 
   it("runs compiled bin entrypoint with real process exit codes 0, 1, 2", () => {

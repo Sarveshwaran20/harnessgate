@@ -12,7 +12,7 @@ It runs in **VS Code Restricted Mode** (before Workspace Trust is granted) and i
 - **Untrusted suppressions stay visible**: `harnessgate-disable-next-line HG-XXX` marks findings as `suppressed` without hiding them from results, SARIF, or the VS Code tree. Use `--no-inline-suppressions` in CI to ignore inline comments completely.
 - **Sanitized output**: secrets are redacted and control/bidirectional Unicode characters are escaped across CLI, SARIF, and Webview UI.
 
-## Rules (`HG-001` – `HG-014`)
+## Rules (`HG-001` – `HG-018`)
 
 | Rule | Category | Severity | Description |
 |---|---|---|---|
@@ -33,21 +33,23 @@ It runs in **VS Code Restricted Mode** (before Workspace Trust is granted) and i
 | `HG-015` | execution | medium / high | Offline ONNX `BGE-small-en-v1.5` + LoRA (INT8) prompt-injection & stealth override detector |
 | `HG-016` | execution | medium / high / critical | Offline ONNX `RoPE` + `SwiGLU` Res-SE-CNN shell, hook & MCP command risk detector |
 | `HG-017` | secrets / exfiltration / unicode | high / critical | Offline ONNX `RoPE` + `RMSNorm` + `SwiGLU` Fusion credential, exfiltration & obfuscation detector |
+| `HG-018` | execution | high / critical | Offline ONNX `RoPE` + `RMSNorm` + `SwiGLU` Transformer permission & sandbox escalation detector |
 
 ## CLI Usage
 
 ```bash
 harnessgate scan [path] [options]
+harnessgate rules [--format table|json] [--id <RULE_ID>]
 ```
 
-Options:
+Scan options:
 - `--format table|json|sarif` (default: `table`)
 - `--min-severity info|low|medium|high|critical`
 - `--fail-on info|low|medium|high|critical|none` (default: `high`)
 - `--ignore-rule <ID>` (repeatable)
 - `--max-file-bytes <n>` (default: `2097152`)
 - `--no-inline-suppressions`
-- `--no-ml` (disable offline ONNX ML rules `HG-015`..`HG-017`)
+- `--no-ml` (disable offline ONNX ML rules `HG-015`..`HG-018`)
 
 Exit codes: `0` clean, `1` threshold met, `2` bad flag, unreadable path, or fatal error.
 
