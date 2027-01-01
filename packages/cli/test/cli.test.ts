@@ -145,15 +145,15 @@ describe("harnessgate CLI", () => {
   it("renders ASCII logo banner by default and honors --no-banner, --no-color, and doctor command", async () => {
     const withBanner = await captureCli(["--help"]);
     expect(withBanner.code).toBe(0);
-    expect(withBanner.stdout).toContain("Offline Agent & Vibe-Code Security");
+    expect(withBanner.stdout).toContain("Offline code & config scanner");
     expect(withBanner.stdout).toContain("harnessgate doctor");
 
     const noBanner = await captureCli(["scan", path.join(FIXTURES_DIR, "benign-monorepo"), "--no-banner", "--no-color"]);
     expect(noBanner.code).toBe(0);
-    expect(noBanner.stdout).not.toContain("Offline Agent & Vibe-Code Security");
+    expect(noBanner.stdout).not.toContain("Offline code & config scanner");
     expect(noBanner.stdout).toContain("Scanned Files (8)");
     expect(noBanner.stdout).toContain("CLAUDE.md");
-    expect(noBanner.stdout).toContain("Risk Verdict & Scan Summary");
+    expect(noBanner.stdout).toContain("+-- Summary");
     expect(noBanner.stdout).not.toContain("\x1b[");
 
     const docTable = await captureCli(["doctor", "--no-color"]);
@@ -198,7 +198,7 @@ describe("harnessgate CLI", () => {
 
     const res = await captureCli(["scan", tmp, "--no-banner", "--no-color"]);
     expect(res.code).toBe(1);
-    expect(res.stdout).toContain("switched to Vibe/Project Scan");
+    expect(res.stdout).toContain("scanning project files");
     expect(res.stdout).toContain("HG-019");
     expect(res.stdout).toContain("src/api.ts");
     expect(res.stdout).toContain(".env");

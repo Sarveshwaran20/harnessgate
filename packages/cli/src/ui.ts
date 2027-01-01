@@ -85,18 +85,18 @@ export function renderLogoBanner(version: string, theme: AnsiTheme): string {
   const innerWidth = 74;
   const boxLine = (content: string) => `  │ ${content.padEnd(innerWidth)} │`;
   const banner = [
-    { text: `  ╭──[ HARNESSGATE // ZERO-TRUST AGENT SECURITY GATE ]${"─".repeat(innerWidth - 49)}╮`, kind: "frame" },
+    { text: `  ╭── HARNESSGATE ${"─".repeat(innerWidth - 13)}╮`, kind: "frame" },
     { text: boxLine(" ██╗  ██╗ █████╗ ██████╗ ███╗   ██╗███████╗███████╗███████╗    /\\    "), kind: "g1" },
     { text: boxLine(" ██║  ██║██╔══██╗██╔══██╗████╗  ██║██╔════╝██╔════╝██╔════╝   /◈ \\   "), kind: "g1" },
     { text: boxLine(" ███████║███████║██████╔╝██╔██╗ ██║█████╗  ███████╗███████╗  │ HG │  "), kind: "g2" },
     { text: boxLine(" ██╔══██║██╔══██║██╔══██╗██║╚██╗██║██╔══╝  ╚════██║╚════██║   \\  /   "), kind: "g3" },
     { text: boxLine(" ██║  ██║██║  ██║██║  ██║██║ ╚████║███████╗███████║███████║    \\/    "), kind: "g3" },
     { text: boxLine(" ╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═══╝╚══════╝╚══════╝╚══════╝          "), kind: "g4" },
-    { text: boxLine("  ██████╗  █████╗ ████████╗███████╗  :: 19 RULES + 4x ONNX NEURAL"), kind: "g4" },
-    { text: boxLine(" ██╔════╝ ██╔══██╗╚══██╔══╝██╔════╝  :: Offline Agent & Vibe-Code Security"), kind: "g5" },
-    { text: boxLine(` ██║  ███╗███████║   ██║   █████╗    :: CLI v${version} // PRE-COMMIT GUARD`), kind: "g5" },
-    { text: boxLine(" ██║   ██║██╔══██║   ██║   ██╔══╝    :: ZERO TELEMETRY // 100% LOCAL"), kind: "g6" },
-    { text: boxLine(" ╚██████╔╝██║  ██║   ██║   ███████╗  :: SCAN -> FIX -> PREVENT"), kind: "g6" },
+    { text: boxLine("  ██████╗  █████╗ ████████╗███████╗    Offline code & config scanner"), kind: "g4" },
+    { text: boxLine(" ██╔════╝ ██╔══██╗╚══██╔══╝██╔════╝    19 checks, 4 local ML models"), kind: "g5" },
+    { text: boxLine(` ██║  ███╗███████║   ██║   █████╗      Version ${version}`), kind: "g5" },
+    { text: boxLine(" ██║   ██║██╔══██║   ██║   ██╔══╝      Runs locally, no network calls"), kind: "g6" },
+    { text: boxLine(" ╚██████╔╝██║  ██║   ██║   ███████╗"), kind: "g6" },
     { text: `  ╰──${"─".repeat(innerWidth)}╯`, kind: "frame" },
   ] as const;
 

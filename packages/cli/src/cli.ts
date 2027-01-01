@@ -511,30 +511,30 @@ function getRiskVerdict(
   if (activeCount === 0) {
     return {
       label: theme.enabled ? `${theme.bgGreen} CLEAN ${theme.reset}` : "CLEAN",
-      hint: "No active security or precedence findings detected.",
+      hint: "No active issues found.",
     };
   }
   if (counts.critical > 0) {
     return {
       label: theme.enabled ? `${theme.bgRed} CRITICAL RISK ${theme.reset}` : "CRITICAL RISK",
-      hint: "Fix critical execution/exfiltration findings before running AI agents or builds.",
+      hint: "Fix critical issues before running tools or builds.",
     };
   }
   if (counts.high > 0) {
     return {
       label: theme.enabled ? `${theme.bgOrange} HIGH RISK ${theme.reset}` : "HIGH RISK",
-      hint: "Resolve high-severity execution/secret issues before trusting this repo.",
+      hint: "Fix high-severity issues before running or committing.",
     };
   }
   if (counts.medium > 0) {
     return {
       label: theme.enabled ? `${theme.bgYellow} MEDIUM RISK ${theme.reset}` : "MEDIUM RISK",
-      hint: "Review medium warnings (e.g. HTML sinks, precedence conflicts, compatibility).",
+      hint: "Review these medium warnings when you have a moment.",
     };
   }
   return {
     label: theme.enabled ? `${theme.bgBlue} LOW / INFO ${theme.reset}` : "LOW / INFO",
-    hint: "Minor informational or truncation notes found.",
+    hint: "Only minor notes found.",
   };
 }
 
@@ -558,8 +558,8 @@ function formatTable(
   if (autoFallback) {
     lines.push(
       theme.enabled
-        ? `${theme.aqua}[INFO]${theme.reset} No CLAUDE.md/AGENTS.md/.mcp.json found -> switched to ${theme.bold}Vibe/Project Scan${theme.reset} (.env, package.json, HTML/JS/TS/PY, CI).`
-        : "[INFO] No CLAUDE.md/AGENTS.md/.mcp.json found — switched to Vibe/Project Scan (.env, package.json, CI & source code).",
+        ? `${theme.aqua}[INFO]${theme.reset} No CLAUDE.md/AGENTS.md/.mcp.json found, scanning project files (.env, package.json, source code).`
+        : "[INFO] No CLAUDE.md/AGENTS.md/.mcp.json found, scanning project files (.env, package.json, source code).",
     );
     lines.push("");
   }
@@ -664,20 +664,20 @@ function formatTable(
   }
 
   const verdict = getRiskVerdict(counts, activeCount, theme);
-  const modeLabel = scanMode === "project" ? "Vibe/Project + AI Configs" : "AI Harness Configs";
+  const modeLabel = scanMode === "project" ? "Project + AI Configs" : "AI Configs";
   const sevBar = theme.enabled
     ? `${theme.red}CRIT=${counts.critical}${theme.reset}  ${theme.orange}HIGH=${counts.high}${theme.reset}  ${theme.yellow}MED=${counts.medium}${theme.reset}  ${theme.cyan}LOW=${counts.low}${theme.reset}  ${theme.gray}INFO=${counts.info}${theme.reset}`
     : `critical=${counts.critical}  high=${counts.high}  medium=${counts.medium}  low=${counts.low}  info=${counts.info}`;
 
   const summaryRows = [
     `Verdict:  ${verdict.label}  -- ${verdict.hint}`,
-    `Target:   ${sanitizeText(opts.targetPath)} (${modeLabel}, ${opts.disableMl ? "Static only" : "Static + 4x ONNX-ML"})`,
+    `Target:   ${sanitizeText(opts.targetPath)} (${modeLabel}, ${opts.disableMl ? "Rules only" : "Rules + local ML"})`,
     `Timing:   ${elapsedMs.toFixed(1)} ms | Filter: min=${opts.minSeverity ?? "all"}, fail-on=${opts.failOn}`,
     `Severity: ${sevBar}`,
     `Summary: scanned ${result.scannedFileCount} file(s), ${totalFindings} finding(s) (${activeCount} active, ${suppressedCount} suppressed), ${result.skippedFiles.length} skipped.`,
   ];
 
-  lines.push(renderBoxSection("Risk Verdict & Scan Summary", summaryRows, theme));
+  lines.push(renderBoxSection("Summary", summaryRows, theme));
 
   if (suppressedCount > 0) {
     lines.push("Suppressed findings (kept visible for untrusted-repo review):");
@@ -1092,13 +1092,13 @@ export async function runCli(
   let autoFallback = false;
   try {
     result = await runWithAsciiAnimation(shouldAnimate, theme, async (setPhase) => {
-      setPhase("Collecting files & verifying symlink containment...");
+      setPhase("Finding files to check...");
       let collected = collectFiles(opts.targetPath, {
         maxFileBytes: opts.maxFileBytes,
         mode: scanMode,
       });
       if (!opts.deep && collected.files.length === 0) {
-        setPhase("Switching to Vibe/Project Scan (.env, manifests & code)...");
+        setPhase("No AI configs found, scanning project files...");
         const projectCollected = collectFiles(opts.targetPath, {
           maxFileBytes: opts.maxFileBytes,
           mode: "project",
@@ -1122,8 +1122,8 @@ export async function runCli(
 
       setPhase(
         opts.disableMl
-          ? "Evaluating static security rules (HG-001..014, HG-019)..."
-          : "Running static rules + 4 ONNX neural models (HG-001..019)...",
+          ? "Running security checks (HG-001..014, HG-019)..."
+          : "Checking files with rules + local ML models...",
       );
       return analyzeFilesAsync(collected.files, {
         maxFileBytes: opts.maxFileBytes,
