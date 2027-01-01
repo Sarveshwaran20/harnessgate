@@ -37,10 +37,10 @@
   "rank_pattern": {},
   "revision": null,
   "target_modules": [
-    "query",
-    "key",
     "value",
-    "dense"
+    "dense",
+    "key",
+    "query"
   ],
   "target_parameters": null,
   "task_type": "SEQ_CLS",

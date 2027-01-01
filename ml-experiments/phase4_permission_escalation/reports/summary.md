@@ -12,6 +12,6 @@
 
 | Model | Accuracy | Macro F1 | ROC-AUC | Train Time (s) | Per-Sample Latency (ms) |
 |---|---:|---:|---:|---:|---:|
-| model1_catboost_text | 1.0000 | 1.0000 | 1.0000 | 16.45 | 0.0055 |
-| model2_xgboost_hist | 1.0000 | 1.0000 | 1.0000 | 0.82 | 0.0756 |
-| model3_pytorch_rope_transformer | 1.0000 | 1.0000 | 1.0000 | 21.09 | 0.4587 |
+| model1_catboost_text | 1.0000 | 1.0000 | 1.0000 | 16.11 | 0.0026 |
+| model2_xgboost_hist | 1.0000 | 1.0000 | 1.0000 | 0.87 | 0.0715 |
+| model3_pytorch_rope_transformer | 1.0000 | 1.0000 | 1.0000 | 19.56 | 0.4280 |

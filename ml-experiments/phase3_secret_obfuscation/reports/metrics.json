@@ -15,10 +15,10 @@
   "models": {
     "model1_catboost_text": {
       "algorithm": "CatBoost 1.2.10 Multiclass Oblivious Trees (Native Text + Entropy/Unicode Signals)",
-      "train_seconds": 10.735,
+      "train_seconds": 9.757,
       "best_iteration": 599,
       "latency_ms": {
-        "batch_ms": 0.71,
+        "batch_ms": 0.695,
         "per_sample_ms": 0.0014
       },
       "test_metrics": {
@@ -98,11 +98,11 @@
     },
     "model2_lightgbm_multiclass": {
       "algorithm": "LightGBM 4.7 Multiclass GBDT (Entropy + Unicode Blocks + SVD-64 Char N-Grams)",
-      "train_seconds": 1.444,
+      "train_seconds": 1.334,
       "best_iteration": 132,
       "latency_ms": {
-        "batch_ms": 53.791,
-        "per_sample_ms": 0.1059
+        "batch_ms": 44.808,
+        "per_sample_ms": 0.0882
       },
       "test_metrics": {
         "accuracy": 0.9980314960629921,
@@ -181,11 +181,11 @@
     },
     "model3_pytorch_rope_swiglu_fusion": {
       "algorithm": "PyTorch RoPE + RMSNorm + SwiGLU Gated Feature Fusion",
-      "train_seconds": 11.675,
+      "train_seconds": 10.969,
       "best_val_loss": 0.1343,
       "latency_ms": {
-        "batch_ms": 134.695,
-        "per_sample_ms": 0.2651
+        "batch_ms": 129.191,
+        "per_sample_ms": 0.2543
       },
       "onnx_verification": {
         "onnx_valid": true,

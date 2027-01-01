@@ -14,11 +14,11 @@
   "models": {
     "model1_catboost_text": {
       "algorithm": "CatBoost 1.2.10 Multiclass Oblivious Trees (Native Text + Command-AST Features)",
-      "train_seconds": 8.299,
+      "train_seconds": 7.532,
       "best_iteration": 300,
       "latency_ms": {
-        "batch_ms": 1.173,
-        "per_sample_ms": 0.0024
+        "batch_ms": 1.041,
+        "per_sample_ms": 0.0022
       },
       "test_metrics": {
         "accuracy": 0.9958419958419958,
@@ -82,11 +82,11 @@
     },
     "model2_xgboost_hist": {
       "algorithm": "XGBoost 3.5 Hist GBDT (Command-AST Features + SVD-64 Char N-Grams)",
-      "train_seconds": 0.923,
+      "train_seconds": 0.905,
       "best_iteration": 100,
       "latency_ms": {
-        "batch_ms": 42.985,
-        "per_sample_ms": 0.0894
+        "batch_ms": 39.664,
+        "per_sample_ms": 0.0825
       },
       "test_metrics": {
         "accuracy": 0.997920997920998,
@@ -150,11 +150,11 @@
     },
     "model3_pytorch_rope_rescnn": {
       "algorithm": "PyTorch RoPE + SwiGLU + RMSNorm + Multi-Scale Res-SE-CNN",
-      "train_seconds": 34.242,
+      "train_seconds": 30.628,
       "best_val_loss": 0.1443,
       "latency_ms": {
-        "batch_ms": 274.465,
-        "per_sample_ms": 0.5706
+        "batch_ms": 261.979,
+        "per_sample_ms": 0.5447
       },
       "onnx_verification": {
         "onnx_valid": true,

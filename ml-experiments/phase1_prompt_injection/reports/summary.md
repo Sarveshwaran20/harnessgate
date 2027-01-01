@@ -12,6 +12,6 @@
 
 | Model | Accuracy | Macro F1 | ROC-AUC | Train Time (s) | Per-Sample Latency (ms) |
 |---|---:|---:|---:|---:|---:|
-| model1_catboost_text | 0.9723 | 0.9723 | 0.9988 | 1.61 | 0.0072 |
-| model2_lightgbm_gbdt | 0.9915 | 0.9915 | 1.0000 | 0.68 | 0.0775 |
-| model3_bge_small_lora | 0.9660 | 0.9659 | 0.9339 | 639.84 | 17.2143 |
+| model1_catboost_text | 0.9723 | 0.9723 | 0.9988 | 1.42 | 0.0030 |
+| model2_lightgbm_gbdt | 0.9915 | 0.9915 | 1.0000 | 0.67 | 0.0804 |
+| model3_bge_small_lora | 0.9660 | 0.9659 | 0.9339 | 604.67 | 16.8374 |

@@ -13,11 +13,11 @@
   "models": {
     "model1_catboost_text": {
       "algorithm": "CatBoost 1.2.10 Oblivious Trees (Native Text Features + Structural Signals)",
-      "train_seconds": 1.609,
+      "train_seconds": 1.418,
       "best_iteration": 20,
       "latency_ms": {
-        "batch_ms": 3.402,
-        "per_sample_ms": 0.0072
+        "batch_ms": 1.401,
+        "per_sample_ms": 0.003
       },
       "test_metrics": {
         "accuracy": 0.9723404255319149,
@@ -69,11 +69,11 @@
     },
     "model2_lightgbm_gbdt": {
       "algorithm": "LightGBM 4.7 GBDT (TruncatedSVD-96 + Lexical/Unicode Risk Features)",
-      "train_seconds": 0.678,
+      "train_seconds": 0.667,
       "best_iteration": 98,
       "latency_ms": {
-        "batch_ms": 36.441,
-        "per_sample_ms": 0.0775
+        "batch_ms": 37.808,
+        "per_sample_ms": 0.0804
       },
       "test_metrics": {
         "accuracy": 0.9914893617021276,
@@ -125,11 +125,11 @@
     },
     "model3_bge_small_lora": {
       "algorithm": "BAAI/bge-small-en-v1.5 + LoRA (peft r=8) -> INT8 Quantized ONNX",
-      "train_seconds": 639.843,
+      "train_seconds": 604.668,
       "best_val_loss": 0.3533,
       "latency_ms": {
-        "batch_ms": 8090.726,
-        "per_sample_ms": 17.2143
+        "batch_ms": 7913.574,
+        "per_sample_ms": 16.8374
       },
       "onnx_verification": {
         "onnx_valid": true,

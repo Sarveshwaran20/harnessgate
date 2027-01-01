@@ -14,11 +14,11 @@
   "models": {
     "model1_catboost_text": {
       "algorithm": "CatBoost 1.2.10 Multiclass Oblivious Trees (Native Text + Permission AST Signals)",
-      "train_seconds": 16.451,
+      "train_seconds": 16.109,
       "best_iteration": 598,
       "latency_ms": {
-        "batch_ms": 2.157,
-        "per_sample_ms": 0.0055
+        "batch_ms": 1.001,
+        "per_sample_ms": 0.0026
       },
       "test_metrics": {
         "accuracy": 1.0,
@@ -82,11 +82,11 @@
     },
     "model2_xgboost_hist": {
       "algorithm": "XGBoost 3.5 Hist GBDT (SVD-64 Char N-Grams + Permission Scope Features)",
-      "train_seconds": 0.823,
+      "train_seconds": 0.868,
       "best_iteration": 315,
       "latency_ms": {
-        "batch_ms": 29.477,
-        "per_sample_ms": 0.0756
+        "batch_ms": 27.878,
+        "per_sample_ms": 0.0715
       },
       "test_metrics": {
         "accuracy": 1.0,
@@ -150,11 +150,11 @@
     },
     "model3_pytorch_rope_transformer": {
       "algorithm": "PyTorch RoPE + RMSNorm + SwiGLU 2-Layer Permission Transformer Fusion",
-      "train_seconds": 21.085,
+      "train_seconds": 19.561,
       "best_val_loss": 0.0802,
       "latency_ms": {
-        "batch_ms": 178.875,
-        "per_sample_ms": 0.4587
+        "batch_ms": 166.909,
+        "per_sample_ms": 0.428
       },
       "onnx_verification": {
         "onnx_valid": true,
