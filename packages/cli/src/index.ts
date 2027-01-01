@@ -11,9 +11,18 @@ export {
   type FailOnThreshold,
   type OutputFormat,
   type ParsedDoctorOptions,
+  type ParsedFixOptions,
+  type ParsedGuardOptions,
   type ParsedRulesOptions,
   type ParsedScanOptions,
 } from "./cli.js";
+export { applySafeFixes, planSafeFixes, type FixPlanResult, type PlannedFixEdit } from "./fix.js";
+export {
+  getGuardStatus,
+  installPreCommitGuard,
+  removePreCommitGuard,
+  type GuardStatusResult,
+} from "./guard.js";
 export {
   createTheme,
   formatBytes,

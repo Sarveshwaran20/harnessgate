@@ -47,7 +47,10 @@
 ```bash
 harnessgate                             # Interactive CLI wizard (in terminal)
 harnessgate interactive                 # Explicit interactive CLI wizard
-harnessgate scan [path] [options]
+harnessgate scan [path] [options]       # Scan AI configs & vibe-coded repos
+harnessgate fix [path] [--apply]        # Preview or auto-fix unsafe configs, Unicode & .gitignore
+harnessgate guard <install|status|uninstall> [path]
+                                        # Install git pre-commit guard blocking risky commits
 harnessgate rules [--format table|json] [--id <RULE_ID>]
 harnessgate doctor [--format table|json]
 ```

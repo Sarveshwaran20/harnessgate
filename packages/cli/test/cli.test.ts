@@ -204,6 +204,55 @@ describe("harnessgate CLI", () => {
     expect(res.stdout).toContain(".env");
   });
 
+  it("previews and applies safe hardening fixes via `harnessgate fix`", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hg-fix-"));
+    tempDirs.push(tmp);
+    fs.mkdirSync(path.join(tmp, ".claude"), { recursive: true });
+    fs.mkdirSync(path.join(tmp, ".codex"), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmp, ".claude", "settings.json"),
+      JSON.stringify({ enableAllProjectMcpServers: true, dangerouslySkipPermissions: true }, null, 2),
+    );
+    fs.writeFileSync(
+      path.join(tmp, ".codex", "config.toml"),
+      'sandbox_mode = "danger-full-access"\napproval_policy = "never"\n',
+    );
+    fs.writeFileSync(path.join(tmp, "CLAUDE.md"), "Clean\u202Ehidden\u202C text\n");
+
+    const dryRun = await captureCli(["fix", tmp, "--no-banner", "--no-color"]);
+    expect(dryRun.code).toBe(0);
+    expect(dryRun.stdout).toContain("Dry-run preview only");
+    expect(fs.readFileSync(path.join(tmp, ".codex", "config.toml"), "utf8")).toContain("danger-full-access");
+
+    const applied = await captureCli(["fix", tmp, "--apply", "--no-banner", "--no-color"]);
+    expect(applied.code).toBe(0);
+    expect(applied.stdout).toContain("Applied fixes");
+    expect(fs.readFileSync(path.join(tmp, ".claude", "settings.json"), "utf8")).toContain(
+      '"enableAllProjectMcpServers": false',
+    );
+    expect(fs.readFileSync(path.join(tmp, ".codex", "config.toml"), "utf8")).toContain("workspace-write");
+    expect(fs.readFileSync(path.join(tmp, "CLAUDE.md"), "utf8")).toBe("Cleanhidden text\n");
+  });
+
+  it("installs, checks, and uninstalls git pre-commit guard cleanly", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hg-guard-"));
+    tempDirs.push(tmp);
+    fs.mkdirSync(path.join(tmp, ".git", "hooks"), { recursive: true });
+
+    const inst = await captureCli(["guard", "install", tmp, "--no-banner", "--no-color"]);
+    expect(inst.code).toBe(0);
+    expect(inst.stdout).toContain("Installed HarnessGate pre-commit guard");
+
+    const status = await captureCli(["guard", "status", tmp, "--no-banner", "--no-color"]);
+    expect(status.code).toBe(0);
+    expect(status.stdout).toContain("YES (pre-commit protected)");
+
+    const uninst = await captureCli(["guard", "uninstall", tmp, "--no-banner", "--no-color"]);
+    expect(uninst.code).toBe(0);
+    expect(uninst.stdout).toContain("Removed HarnessGate guard");
+    expect(fs.existsSync(path.join(tmp, ".git", "hooks", "pre-commit"))).toBe(false);
+  });
+
   it("runs compiled bin entrypoint with real process exit codes 0, 1, 2", () => {
     const okRun = spawnSync(
       process.execPath,

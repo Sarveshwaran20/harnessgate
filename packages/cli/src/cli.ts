@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as readline from "node:readline/promises";
+import { fileURLToPath } from "node:url";
 import {
   CollectorError,
   DEFAULT_MAX_FILE_BYTES,
@@ -15,6 +16,8 @@ import {
   type ScanResult,
   type Severity,
 } from "@harnessgate/core";
+import { applySafeFixes, planSafeFixes } from "./fix.js";
+import { getGuardStatus, installPreCommitGuard, removePreCommitGuard } from "./guard.js";
 import {
   createTheme,
   formatBytes,
@@ -65,6 +68,22 @@ export interface ParsedDoctorOptions {
   noColor: boolean;
 }
 
+export interface ParsedFixOptions {
+  targetPath: string;
+  apply: boolean;
+  deep: boolean;
+  maxFileBytes: number;
+  noBanner: boolean;
+  noColor: boolean;
+}
+
+export interface ParsedGuardOptions {
+  subAction: "install" | "status" | "uninstall";
+  targetPath: string;
+  noBanner: boolean;
+  noColor: boolean;
+}
+
 const SEVERITY_RANK: Record<Severity, number> = {
   info: 0,
   low: 1,
@@ -95,7 +114,10 @@ export function getHelpText(noColor = false, noBanner = false): string {
       "Usage:",
       "  harnessgate                             Launch interactive CLI menu (in terminal)",
       "  harnessgate interactive                 Launch interactive CLI menu",
-      "  harnessgate scan [path] [options]       Scan repository AI agent configs",
+      "  harnessgate scan [path] [options]       Scan repository configs & vibe code",
+      "  harnessgate fix [path] [--apply]        Preview or apply safe auto-remediation fixes",
+      "  harnessgate guard <install|status|uninstall> [path]",
+      "                                          Manage git pre-commit prevention hook",
       "  harnessgate rules [options]             Inspect all static & ONNX-ML rules",
       "  harnessgate doctor [options]            Verify runtime, ONNX models & status",
       "",
@@ -136,12 +158,14 @@ function takeFlagValue(argv: string[], idx: number, flag: string): { value: stri
 }
 
 export function parseCliArgs(argv: string[]): {
-  action: "help" | "version" | "scan" | "rules" | "doctor" | "interactive";
+  action: "help" | "version" | "scan" | "rules" | "doctor" | "fix" | "guard" | "interactive";
   noColor?: boolean;
   noBanner?: boolean;
   options?: ParsedScanOptions;
   rulesOptions?: ParsedRulesOptions;
   doctorOptions?: ParsedDoctorOptions;
+  fixOptions?: ParsedFixOptions;
+  guardOptions?: ParsedGuardOptions;
 } {
   if (argv.length === 0) {
     throw new CliUsageError('Missing command. Run `harnessgate scan [path]`, `harnessgate interactive`, or `--help`.');
@@ -242,8 +266,96 @@ export function parseCliArgs(argv: string[]): {
     return { action: "doctor", doctorOptions: { format, noBanner, noColor } };
   }
 
+  if (command === "fix") {
+    let targetPath: string | undefined;
+    let apply = false;
+    let deep = false;
+    let maxFileBytes = DEFAULT_MAX_FILE_BYTES;
+    let noBanner = false;
+    let noColor = false;
+    for (let i = 1; i < argv.length; i++) {
+      const arg = argv[i]!;
+      if (!arg.startsWith("-")) {
+        if (targetPath !== undefined) throw new CliUsageError(`Unexpected extra argument "${arg}".`);
+        targetPath = arg;
+        continue;
+      }
+      const flagName = arg.includes("=") ? arg.slice(0, arg.indexOf("=")) : arg;
+      switch (flagName) {
+        case "--apply":
+        case "--write":
+          if (arg.includes("=")) throw new CliUsageError(`${flagName} does not take a value.`);
+          apply = true;
+          break;
+        case "--deep":
+        case "--vibe":
+          if (arg.includes("=")) throw new CliUsageError(`${flagName} does not take a value.`);
+          deep = true;
+          break;
+        case "--max-file-bytes": {
+          const { value, nextIdx } = takeFlagValue(argv, i, "--max-file-bytes");
+          i = nextIdx;
+          const parsed = Number(value);
+          if (!Number.isInteger(parsed) || parsed <= 0) {
+            throw new CliUsageError(`Invalid --max-file-bytes "${value}".`);
+          }
+          maxFileBytes = parsed;
+          break;
+        }
+        case "--no-banner":
+          noBanner = true;
+          break;
+        case "--no-color":
+          noColor = true;
+          break;
+        default:
+          throw new CliUsageError(`Unknown flag "${flagName}".`);
+      }
+    }
+    return {
+      action: "fix",
+      fixOptions: { targetPath: targetPath ?? ".", apply, deep, maxFileBytes, noBanner, noColor },
+    };
+  }
+
+  if (command === "guard") {
+    let subAction: "install" | "status" | "uninstall" = "status";
+    let targetPath: string | undefined;
+    let subSet = false;
+    let noBanner = false;
+    let noColor = false;
+    for (let i = 1; i < argv.length; i++) {
+      const arg = argv[i]!;
+      if (!arg.startsWith("-")) {
+        if (!subSet && (arg === "install" || arg === "status" || arg === "uninstall")) {
+          subAction = arg;
+          subSet = true;
+          continue;
+        }
+        if (targetPath !== undefined) throw new CliUsageError(`Unexpected extra argument "${arg}".`);
+        targetPath = arg;
+        continue;
+      }
+      const flagName = arg.includes("=") ? arg.slice(0, arg.indexOf("=")) : arg;
+      switch (flagName) {
+        case "--no-banner":
+          noBanner = true;
+          break;
+        case "--no-color":
+          noColor = true;
+          break;
+        default:
+          throw new CliUsageError(`Unknown flag "${flagName}".`);
+      }
+    }
+    return {
+      action: "guard",
+      guardOptions: { subAction, targetPath: targetPath ?? ".", noBanner, noColor },
+    };
+  }
+
   if (command !== "scan") {
-    throw new CliUsageError(`Unknown command "${command}". Expected "scan", "rules", or "doctor".`);
+    throw new CliUsageError(`Unknown command "${command}". Expected "scan", "fix", "guard", "rules", or "doctor".`);
   }
 
   let targetPath: string | undefined;
@@ -707,15 +819,17 @@ async function runInteractiveWizard(
         "1) Scan any folder or repository (--deep)",
         "2) Scan built-in vulnerable test fixture (fixtures/trojan-unicode-shadow)",
         "3) Scan built-in clean test fixture (fixtures/benign-monorepo)",
-        "4) Show all 19 security rules (static + ONNX-ML)",
-        "5) Run HarnessGate doctor (check ONNX models & runtime)",
-        "6) Exit",
+        "4) Auto-fix safe issues (dry-run preview / apply fixes)",
+        "5) Install/check Git pre-commit guard (blocks risky commits)",
+        "6) Show all 19 security rules (static + ONNX-ML)",
+        "7) Run HarnessGate doctor (check ONNX models & runtime)",
+        "8) Exit",
       ],
       theme,
     ),
   );
 
-  const choice = (await ask("Choose an option [1-6] (default 1): ")).trim() || "1";
+  const choice = (await ask("Choose an option [1-8] (default 1): ")).trim() || "1";
   const flagArgs = [...(noColor ? ["--no-color"] : []), "--no-banner"];
 
   switch (choice) {
@@ -740,14 +854,29 @@ async function runInteractiveWizard(
         ["scan", "fixtures/benign-monorepo", "--fail-on", "none", ...flagArgs],
         io,
       );
-    case "4":
-      return runCli(["rules", ...flagArgs], io);
-    case "5":
-      return runCli(["doctor", ...flagArgs], io);
+    case "4": {
+      const target = (await ask("Enter repository/folder path to harden/fix [.]: ")).trim() || ".";
+      const applyAns = (await ask("Apply changes to disk or dry-run preview? [apply/dry-run]: "))
+        .trim()
+        .toLowerCase();
+      const applyFlag = applyAns === "apply" || applyAns === "yes" || applyAns === "y" ? ["--apply"] : [];
+      return runCli(["fix", target, "--deep", ...applyFlag, ...flagArgs], io);
+    }
+    case "5": {
+      const target = (await ask("Enter git repo path for pre-commit guard [.]: ")).trim() || ".";
+      const actionAns = (await ask("Guard action [install/status/uninstall] (default install): "))
+        .trim()
+        .toLowerCase() || "install";
+      return runCli(["guard", actionAns, target, ...flagArgs], io);
+    }
     case "6":
+      return runCli(["rules", ...flagArgs], io);
+    case "7":
+      return runCli(["doctor", ...flagArgs], io);
+    case "8":
       return 0;
     default:
-      io.stderr(`Unknown option "${sanitizeText(choice)}". Expected 1-6.`);
+      io.stderr(`Unknown option "${sanitizeText(choice)}". Expected 1-8.`);
       return 2;
   }
 }
@@ -790,6 +919,119 @@ export async function runCli(
 
   if (parsed.action === "doctor") {
     return runDoctor(parsed.doctorOptions!, io);
+  }
+
+  if (parsed.action === "fix") {
+    const fOpts = parsed.fixOptions!;
+    const theme = createTheme(fOpts.noColor);
+    let plan;
+    try {
+      plan = planSafeFixes(fOpts.targetPath, {
+        maxFileBytes: fOpts.maxFileBytes,
+        deep: fOpts.deep,
+      });
+    } catch (err) {
+      io.stderr(`Fatal error: ${sanitizeText(err instanceof Error ? err.message : String(err))}`);
+      return 2;
+    }
+
+    const out: string[] = [];
+    if (!fOpts.noBanner) {
+      out.push(renderLogoBanner(CLI_VERSION, theme));
+      out.push("");
+    }
+
+    if (plan.edits.length === 0) {
+      out.push(
+        renderBoxSection(
+          "Auto-Fix Report",
+          [`Scanned ${plan.scannedCount} file(s) in ${fOpts.targetPath}: no auto-fixable issues found.`],
+          theme,
+        ),
+      );
+      io.stdout(out.join("\n"));
+      return 0;
+    }
+
+    const rows: string[] = [];
+    for (const e of plan.edits) {
+      rows.push(`${e.ruleId}  ${e.relativePath}:${e.line} -- ${e.description}`);
+      rows.push(`  - before: ${e.before}`);
+      rows.push(`  + after:  ${e.after}`);
+    }
+
+    if (fOpts.apply) {
+      const written = applySafeFixes(plan);
+      rows.push("");
+      rows.push(`Applied fixes to ${written.length} file(s): ${written.join(", ")}`);
+    } else {
+      rows.push("");
+      rows.push("Dry-run preview only. Re-run with `--apply` to write these changes to disk.");
+    }
+
+    out.push(renderBoxSection(`Auto-Fix Report (${plan.edits.length} change(s))`, rows, theme));
+    io.stdout(out.join("\n"));
+    return 0;
+  }
+
+  if (parsed.action === "guard") {
+    const gOpts = parsed.guardOptions!;
+    const theme = createTheme(gOpts.noColor);
+    const cliEntry = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "index.js");
+    const out: string[] = [];
+    if (!gOpts.noBanner) {
+      out.push(renderLogoBanner(CLI_VERSION, theme));
+      out.push("");
+    }
+
+    try {
+      if (gOpts.subAction === "install") {
+        const res = installPreCommitGuard(gOpts.targetPath, cliEntry);
+        out.push(
+          renderBoxSection(
+            "Pre-Commit Prevention Guard",
+            [
+              res.alreadyInstalled
+                ? `Guard already installed cleanly at: ${res.hookPath}`
+                : `Installed HarnessGate pre-commit guard at: ${res.hookPath}`,
+              "Blocks commits when HIGH or CRITICAL findings (secrets, hooks, eval, TLS bypass, Trojan Unicode) are present.",
+            ],
+            theme,
+          ),
+        );
+      } else if (gOpts.subAction === "uninstall") {
+        const res = removePreCommitGuard(gOpts.targetPath);
+        out.push(
+          renderBoxSection(
+            "Pre-Commit Prevention Guard",
+            [
+              res.removed
+                ? `Removed HarnessGate guard from: ${res.hookPath}`
+                : "No HarnessGate pre-commit guard was installed.",
+            ],
+            theme,
+          ),
+        );
+      } else {
+        const st = getGuardStatus(gOpts.targetPath);
+        out.push(
+          renderBoxSection(
+            "Pre-Commit Prevention Guard",
+            [
+              `Git repo found: ${st.gitDirFound ? "yes" : "no"}`,
+              `Guard active:   ${st.installed ? "YES (pre-commit protected)" : "NO"}`,
+              ...(st.hookPath ? [`Hook path:      ${st.hookPath}`] : []),
+            ],
+            theme,
+          ),
+        );
+      }
+      io.stdout(out.join("\n"));
+      return 0;
+    } catch (err) {
+      io.stderr(`Fatal error: ${sanitizeText(err instanceof Error ? err.message : String(err))}`);
+      return 2;
+    }
   }
 
   if (parsed.action === "rules") {
