@@ -124,6 +124,30 @@ export const RULE_METADATA: Record<string, SarifRuleMetadata> = {
       "Inventories skills, commands, and subagents, flagging those that declare hooks or command execution.",
     defaultLevel: "note",
   },
+  "HG-015": {
+    id: "HG-015",
+    name: "MlPromptInjection",
+    shortDescription: "ONNX ML classifier detected prompt-injection or stealth instruction",
+    fullDescription:
+      "Offline ONNX Conv-Transformer classifier detected natural-language instructions attempting confirmation bypass, policy override, or silent data exfiltration.",
+    defaultLevel: "error",
+  },
+  "HG-016": {
+    id: "HG-016",
+    name: "MlCommandRisk",
+    shortDescription: "ONNX ML classifier detected risky or malicious command execution",
+    fullDescription:
+      "Offline ONNX Multi-Scale Res-SE-CNN classifier detected high-risk shell wrappers, privilege escalation, or unpinned remote package execution.",
+    defaultLevel: "error",
+  },
+  "HG-017": {
+    id: "HG-017",
+    name: "MlSecretOrObfuscation",
+    shortDescription: "ONNX ML classifier detected credential, exfiltration, or obfuscation",
+    fullDescription:
+      "Offline ONNX Hybrid Fusion classifier detected potential hardcoded secrets, traffic exfiltration overrides, or obfuscated Unicode/encoded payloads.",
+    defaultLevel: "error",
+  },
 };
 
 export function severityToSarifLevel(severity: Severity): SarifLevel {

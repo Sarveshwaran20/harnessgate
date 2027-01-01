@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
-from sklearn.model_selection import GroupShuffleSplit
+from sklearn.model_selection import StratifiedGroupKFold
 
 
 @dataclass(frozen=True)
@@ -22,25 +22,27 @@ def group_disjoint_split(
     val_ratio: float = 0.15,
     test_ratio: float = 0.20,
 ) -> tuple[list[Sample], list[Sample], list[Sample]]:
+    del val_ratio, test_ratio  # 5-fold stratified group split yields ~60% train / 20% val / 20% test
+    labels = [s.label for s in samples]
     groups = [s.group for s in samples]
-    indices = list(range(len(samples)))
 
-    gss_test = GroupShuffleSplit(n_splits=1, test_size=test_ratio, random_state=seed)
-    train_val_idx, test_idx = next(gss_test.split(indices, groups=groups))
+    sgkf = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=seed)
+    folds = list(sgkf.split(samples, labels, groups))
 
-    train_val_samples = [samples[i] for i in train_val_idx]
-    test_samples = [samples[i] for i in test_idx]
+    test_idx = set(folds[0][1].tolist())
+    val_idx = set(folds[1][1].tolist())
 
-    adj_val_ratio = val_ratio / (1.0 - test_ratio)
-    gss_val = GroupShuffleSplit(n_splits=1, test_size=adj_val_ratio, random_state=seed + 1)
-    tr_idx, va_idx = next(
-        gss_val.split(
-            list(range(len(train_val_samples))),
-            groups=[s.group for s in train_val_samples],
-        )
-    )
-    train_samples = [train_val_samples[i] for i in tr_idx]
-    val_samples = [train_val_samples[i] for i in va_idx]
+    train_samples: list[Sample] = []
+    val_samples: list[Sample] = []
+    test_samples: list[Sample] = []
+
+    for i, s in enumerate(samples):
+        if i in test_idx:
+            test_samples.append(s)
+        elif i in val_idx:
+            val_samples.append(s)
+        else:
+            train_samples.append(s)
 
     # Strict zero-leakage checks
     train_groups = {s.group for s in train_samples}

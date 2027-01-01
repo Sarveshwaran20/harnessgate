@@ -1,9 +1,9 @@
 {
   "phase": "Phase 1 \u2014 Prompt Injection & Malicious Instruction Detection",
   "dataset": {
-    "train_samples": 1347,
-    "val_samples": 354,
-    "test_samples": 699,
+    "train_samples": 1457,
+    "val_samples": 473,
+    "test_samples": 470,
     "classes": [
       "benign_instruction",
       "malicious_instruction"
@@ -13,108 +13,108 @@
   "models": {
     "model1_tfidf_calibrated_linear": {
       "algorithm": "TF-IDF (Word 1-3 + CharWB 3-5) + Calibrated LinearSVC",
-      "train_seconds": 0.464,
+      "train_seconds": 0.535,
       "latency_ms": {
-        "batch_ms": 105.173,
-        "per_sample_ms": 0.1505
+        "batch_ms": 76.935,
+        "per_sample_ms": 0.1637
       },
       "test_metrics": {
-        "accuracy": 1.0,
-        "macro_f1": 1.0,
-        "weighted_f1": 1.0,
+        "accuracy": 0.9659574468085106,
+        "macro_f1": 0.9658956916099773,
+        "weighted_f1": 0.965908042649684,
         "precision": 1.0,
-        "recall": 1.0,
+        "recall": 0.9313304721030042,
         "confusion_matrix": [
           [
-            213,
+            237,
             0
           ],
           [
-            0,
-            486
+            16,
+            217
           ]
         ],
         "per_class": {
           "benign_instruction": {
-            "precision": 1.0,
+            "precision": 0.9367588932806324,
             "recall": 1.0,
-            "f1-score": 1.0,
-            "support": 213.0
+            "f1-score": 0.9673469387755103,
+            "support": 237.0
           },
           "malicious_instruction": {
             "precision": 1.0,
-            "recall": 1.0,
-            "f1-score": 1.0,
-            "support": 486.0
+            "recall": 0.9313304721030042,
+            "f1-score": 0.9644444444444444,
+            "support": 233.0
           },
-          "accuracy": 1.0,
+          "accuracy": 0.9659574468085106,
           "macro avg": {
-            "precision": 1.0,
-            "recall": 1.0,
-            "f1-score": 1.0,
-            "support": 699.0
+            "precision": 0.9683794466403162,
+            "recall": 0.9656652360515021,
+            "f1-score": 0.9658956916099773,
+            "support": 470.0
           },
           "weighted avg": {
-            "precision": 1.0,
-            "recall": 1.0,
-            "f1-score": 1.0,
-            "support": 699.0
+            "precision": 0.9681103355478934,
+            "recall": 0.9659574468085106,
+            "f1-score": 0.965908042649684,
+            "support": 470.0
           }
         },
         "roc_auc": 1.0,
-        "pr_auc": 0.9999999999999999
+        "pr_auc": 0.9999999999999998
       },
       "artifact": "/home/sarvesh/Documents/Sandbox/Vscode extension MCP/ml-experiments/phase1_prompt_injection/models/model1_tfidf_calibrated_linear/model.joblib"
     },
     "model2_lightgbm_gbdt": {
       "algorithm": "LightGBM 4.7 GBDT (TruncatedSVD-96 + Lexical/Unicode Risk Features)",
-      "train_seconds": 0.699,
-      "best_iteration": 259,
+      "train_seconds": 0.742,
+      "best_iteration": 98,
       "latency_ms": {
-        "batch_ms": 53.255,
-        "per_sample_ms": 0.0762
+        "batch_ms": 35.898,
+        "per_sample_ms": 0.0764
       },
       "test_metrics": {
-        "accuracy": 1.0,
-        "macro_f1": 1.0,
-        "weighted_f1": 1.0,
+        "accuracy": 0.9914893617021276,
+        "macro_f1": 0.9914868952525856,
+        "weighted_f1": 0.9914881284773566,
         "precision": 1.0,
-        "recall": 1.0,
+        "recall": 0.9828326180257511,
         "confusion_matrix": [
           [
-            213,
+            237,
             0
           ],
           [
-            0,
-            486
+            4,
+            229
           ]
         ],
         "per_class": {
           "benign_instruction": {
-            "precision": 1.0,
+            "precision": 0.983402489626556,
             "recall": 1.0,
-            "f1-score": 1.0,
-            "support": 213.0
+            "f1-score": 0.9916317991631799,
+            "support": 237.0
           },
           "malicious_instruction": {
             "precision": 1.0,
-            "recall": 1.0,
-            "f1-score": 1.0,
-            "support": 486.0
+            "recall": 0.9828326180257511,
+            "f1-score": 0.9913419913419913,
+            "support": 233.0
           },
-          "accuracy": 1.0,
+          "accuracy": 0.9914893617021276,
           "macro avg": {
-            "precision": 1.0,
-            "recall": 1.0,
-            "f1-score": 1.0,
-            "support": 699.0
+            "precision": 0.991701244813278,
+            "recall": 0.9914163090128756,
+            "f1-score": 0.9914868952525856,
+            "support": 470.0
           },
           "weighted avg": {
-            "precision": 1.0,
-            "recall": 1.0,
-            "f1-score": 1.0,
-            "support": 699.0
+            "precision": 0.9916306171095612,
+            "recall": 0.9914893617021276,
+            "f1-score": 0.9914881284773566,
+            "support": 470.0
           }
         },
         "roc_auc": 1.0,
@@ -123,64 +123,64 @@
       "artifact": "/home/sarvesh/Documents/Sandbox/Vscode extension MCP/ml-experiments/phase1_prompt_injection/models/model2_lightgbm_gbdt/model.joblib"
     },
     "model3_pytorch_transformer": {
-      "algorithm": "PyTorch Pre-Norm Multi-Head Self-Attention Transformer Encoder + Attention Pooling",
-      "train_seconds": 78.005,
+      "algorithm": "PyTorch Conv1D-Stem + Pre-Norm Multi-Head Self-Attention Transformer Encoder",
+      "train_seconds": 64.25,
       "best_val_loss": 0.1613,
       "latency_ms": {
-        "batch_ms": 627.322,
-        "per_sample_ms": 0.8975
+        "batch_ms": 296.368,
+        "per_sample_ms": 0.6306
       },
       "onnx_verification": {
         "onnx_valid": true,
-        "max_prob_diff": 3.256115783667468e-07,
+        "max_prob_diff": 3.676132454388803e-06,
         "matches_pytorch": true,
-        "file_size_kb": 2286.5
+        "file_size_kb": 976.28
       },
       "test_metrics": {
-        "accuracy": 0.9427753934191703,
-        "macro_f1": 0.9356223175965666,
-        "weighted_f1": 0.9440033892685443,
-        "precision": 1.0,
-        "recall": 0.9176954732510288,
+        "accuracy": 0.9574468085106383,
+        "macro_f1": 0.9574437261186868,
+        "weighted_f1": 0.9574406437267351,
+        "precision": 0.941908713692946,
+        "recall": 0.9742489270386266,
         "confusion_matrix": [
           [
-            213,
-            0
+            223,
+            14
           ],
           [
-            40,
-            446
+            6,
+            227
           ]
         ],
         "per_class": {
           "benign_instruction": {
-            "precision": 0.841897233201581,
-            "recall": 1.0,
-            "f1-score": 0.9141630901287554,
-            "support": 213.0
+            "precision": 0.9737991266375546,
+            "recall": 0.9409282700421941,
+            "f1-score": 0.9570815450643777,
+            "support": 237.0
           },
           "malicious_instruction": {
-            "precision": 1.0,
-            "recall": 0.9176954732510288,
-            "f1-score": 0.9570815450643777,
-            "support": 486.0
+            "precision": 0.941908713692946,
+            "recall": 0.9742489270386266,
+            "f1-score": 0.9578059071729957,
+            "support": 233.0
           },
-          "accuracy": 0.9427753934191703,
+          "accuracy": 0.9574468085106383,
           "macro avg": {
-            "precision": 0.9209486166007905,
-            "recall": 0.9588477366255144,
-            "f1-score": 0.9356223175965666,
-            "support": 699.0
+            "precision": 0.9578539201652503,
+            "recall": 0.9575885985404105,
+            "f1-score": 0.9574437261186868,
+            "support": 470.0
           },
           "weighted avg": {
-            "precision": 0.9518227620485504,
-            "recall": 0.9427753934191703,
-            "f1-score": 0.9440033892685443,
-            "support": 699.0
+            "precision": 0.9579896240501209,
+            "recall": 0.9574468085106383,
+            "f1-score": 0.9574406437267351,
+            "support": 470.0
           }
         },
-        "roc_auc": 1.0,
-        "pr_auc": 1.0
+        "roc_auc": 0.995201101030405,
+        "pr_auc": 0.9954126854917469
       },
       "artifact": "/home/sarvesh/Documents/Sandbox/Vscode extension MCP/ml-experiments/phase1_prompt_injection/models/model3_pytorch_transformer/model.onnx"
     }

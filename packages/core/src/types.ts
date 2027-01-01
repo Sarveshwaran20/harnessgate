@@ -107,4 +107,6 @@ export interface AnalyzeOptions {
   ignoreRules?: string[];
   maxFileBytes?: number;
   skippedFiles?: SkippedFile[];
+  disableMl?: boolean;
+  modelsDir?: string;
 }

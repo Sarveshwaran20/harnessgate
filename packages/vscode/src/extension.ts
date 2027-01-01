@@ -3,7 +3,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import {
   DEFAULT_MAX_FILE_BYTES,
-  analyzeFiles,
+  analyzeFilesAsync,
   collectFiles,
   isTargetHarnessFile,
   sanitizeText,
@@ -206,8 +206,10 @@ export function activate(context: vscode.ExtensionContext): void {
   });
 
   let inspectionPanel: vscode.WebviewPanel | undefined;
+  let scanEpoch = 0;
 
-  const runScan = (): void => {
+  const runScan = async (): Promise<void> => {
+    const epoch = ++scanEpoch;
     const folders = vscode.workspace.workspaceFolders ?? [];
     diagnostics.clear();
 
@@ -238,6 +240,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
     const isTrusted = vscode.workspace.isTrusted;
     const cfg = vscode.workspace.getConfiguration("harnessgate");
+    const enableMl = cfg.get<boolean>("enableMl", true);
 
     // In Restricted Mode, ignore restricted configuration values and enforce safe defaults
     const extraIgnoreRules = isTrusted
@@ -282,11 +285,16 @@ export function activate(context: vscode.ExtensionContext): void {
       }
     }
 
-    const result = analyzeFiles(combinedFiles, {
+    const result = await analyzeFilesAsync(combinedFiles, {
       ignoreRules: extraIgnoreRules,
       maxFileBytes,
+      disableMl: !enableMl,
       skippedFiles: combinedSkipped,
     });
+
+    if (epoch !== scanEpoch) {
+      return;
+    }
 
     treeProvider.update(result, isTrusted);
 

@@ -14,6 +14,9 @@ import { runHg011 } from "./hg011-interpolation.js";
 import { runHg012 } from "./hg012-mcp-url-type.js";
 import { runHg013 } from "./hg013-vscode-mcp.js";
 import { runHg014 } from "./hg014-inventory.js";
+import { runHg015Ml } from "./hg015-ml-prompt-injection.js";
+import { runHg016Ml } from "./hg016-ml-command-risk.js";
+import { runHg017Ml } from "./hg017-ml-secret-obfuscation.js";
 
 export type RuleRunner = (ctx: RuleContext) => Finding[];
 
@@ -49,4 +52,7 @@ export {
   runHg012,
   runHg013,
   runHg014,
+  runHg015Ml,
+  runHg016Ml,
+  runHg017Ml,
 };

@@ -7,7 +7,24 @@ export {
   isWithinRoot,
   toPosixPath,
 } from "./collector.js";
-export { analyzeFiles } from "./analyzer.js";
+export { analyzeFiles, analyzeFilesAsync } from "./analyzer.js";
+export {
+  getMlSessions,
+  predictCommandRisk,
+  predictPromptInjection,
+  predictSecretObfuscation,
+  resolveModelsDir,
+  type MlEngineSessions,
+} from "./ml/engine.js";
+export {
+  HG015_MAX_BYTE_LEN,
+  HG017_NUM_NUMERIC_FEATS,
+  MAX_BYTE_SEQ_LEN,
+  encodeUtf8BytesBatch,
+  extractHg017NumericFeaturesBatch,
+  softmaxRows,
+  type Hg017Scaler,
+} from "./ml/preprocess.js";
 export { buildHarnessGraph } from "./graph.js";
 export {
   applyInlineSuppressions,

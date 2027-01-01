@@ -12,7 +12,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "models"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
@@ -21,6 +22,7 @@
   },
   "dependencies": {
     "jsonc-parser": "3.3.1",
+    "onnxruntime-node": "1.31.1",
     "smol-toml": "1.9.1",
     "yaml": "2.9.1"
   },

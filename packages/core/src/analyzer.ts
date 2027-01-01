@@ -13,7 +13,7 @@ import {
   type ParsedFileRecord,
   type RuleContext,
 } from "./rules/context.js";
-import { CORE_RULES } from "./rules/index.js";
+import { CORE_RULES, runHg015Ml, runHg016Ml, runHg017Ml } from "./rules/index.js";
 import { applyInlineSuppressions } from "./suppressions.js";
 import { LineIndex } from "./text.js";
 import type { AnalyzeOptions, FileInput, Finding, ScanResult, Severity, SkippedFile } from "./types.js";
@@ -35,13 +35,10 @@ function isMarkdownWithFrontmatterTarget(rel: string): boolean {
   );
 }
 
-/**
- * Pure, deterministic static analyzer with zero filesystem side effects.
- */
-export function analyzeFiles(
+function buildContext(
   files: readonly FileInput[],
-  options: AnalyzeOptions = {},
-): ScanResult {
+  options: AnalyzeOptions,
+): { ctx: RuleContext; records: ParsedFileRecord[]; skippedFiles: SkippedFile[]; ignoreRules: Set<string> } {
   const maxFileBytes = options.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES;
   const skippedFiles: SkippedFile[] = [...(options.skippedFiles ?? [])];
   const ignoreRules = new Set((options.ignoreRules ?? []).map((r) => r.trim().toUpperCase()));
@@ -102,19 +99,24 @@ export function analyzeFiles(
     records.push(record);
   }
 
-  const ctx: RuleContext = {
-    files: records,
+  return {
+    ctx: { files: records, skippedFiles },
+    records,
     skippedFiles,
+    ignoreRules,
   };
+}
 
-  let findings: Finding[] = [];
-  for (const rule of CORE_RULES) {
-    findings.push(...rule(ctx));
-  }
-
-  if (!options.noInlineSuppressions) {
-    findings = applyInlineSuppressions(records, findings);
-  }
+function finalizeResult(
+  records: ParsedFileRecord[],
+  skippedFiles: SkippedFile[],
+  findingsInput: Finding[],
+  ignoreRules: Set<string>,
+  options: AnalyzeOptions,
+): ScanResult {
+  let findings = options.noInlineSuppressions
+    ? findingsInput
+    : applyInlineSuppressions(records, findingsInput);
 
   if (ignoreRules.size > 0) {
     findings = findings.filter((f) => !ignoreRules.has(f.ruleId.toUpperCase()));
@@ -146,4 +148,54 @@ export function analyzeFiles(
     findings,
     suppressedCount,
   };
+}
+
+/**
+ * Pure, synchronous static analyzer for deterministic rules HG-001..HG-014.
+ */
+export function analyzeFiles(
+  files: readonly FileInput[],
+  options: AnalyzeOptions = {},
+): ScanResult {
+  const { ctx, records, skippedFiles, ignoreRules } = buildContext(files, options);
+  const findings: Finding[] = [];
+  for (const rule of CORE_RULES) {
+    findings.push(...rule(ctx));
+  }
+  return finalizeResult(records, skippedFiles, findings, ignoreRules, options);
+}
+
+/**
+ * Full static + offline ONNX ML/DL analyzer running HG-001..HG-014 plus HG-015..HG-017.
+ */
+export async function analyzeFilesAsync(
+  files: readonly FileInput[],
+  options: AnalyzeOptions = {},
+): Promise<ScanResult> {
+  const { ctx, records, skippedFiles, ignoreRules } = buildContext(files, options);
+  const findings: Finding[] = [];
+  for (const rule of CORE_RULES) {
+    findings.push(...rule(ctx));
+  }
+
+  if (!options.disableMl) {
+    try {
+      const mlFindings = await Promise.all([
+        ignoreRules.has("HG-015") ? Promise.resolve([]) : runHg015Ml(ctx, options.modelsDir),
+        ignoreRules.has("HG-016") ? Promise.resolve([]) : runHg016Ml(ctx, options.modelsDir),
+        ignoreRules.has("HG-017") ? Promise.resolve([]) : runHg017Ml(ctx, options.modelsDir),
+      ]);
+      for (const batch of mlFindings) {
+        findings.push(...batch);
+      }
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      skippedFiles.push({
+        relativePath: "(ml-onnx-engine)",
+        reason: `ml-unavailable: ${reason}`,
+      });
+    }
+  }
+
+  return finalizeResult(records, skippedFiles, findings, ignoreRules, options);
 }

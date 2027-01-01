@@ -1,7 +1,7 @@
 import {
   CollectorError,
   DEFAULT_MAX_FILE_BYTES,
-  analyzeFiles,
+  analyzeFilesAsync,
   collectFiles,
   sanitizeText,
   toSarif,
@@ -28,6 +28,7 @@ export interface ParsedScanOptions {
   ignoreRules: string[];
   maxFileBytes: number;
   noInlineSuppressions: boolean;
+  disableMl: boolean;
 }
 
 const SEVERITY_RANK: Record<Severity, number> = {
@@ -62,6 +63,7 @@ export function getHelpText(): string {
     "  --ignore-rule <ID>                Ignore rule ID (repeatable, e.g. HG-014)",
     "  --max-file-bytes <n>              Max file size in bytes (default: 2097152)",
     "  --no-inline-suppressions          Ignore harnessgate-disable-next-line comments",
+    "  --no-ml                           Disable offline ONNX ML rules (HG-015..HG-017)",
     "  -h, --help                        Show help",
     "  -v, --version                     Show version",
     "",
@@ -109,6 +111,7 @@ export function parseCliArgs(argv: string[]): { action: "help" | "version" | "sc
   const ignoreRules: string[] = [];
   let maxFileBytes = DEFAULT_MAX_FILE_BYTES;
   let noInlineSuppressions = false;
+  let disableMl = false;
 
   for (let i = 1; i < argv.length; i++) {
     const arg = argv[i]!;
@@ -182,6 +185,14 @@ export function parseCliArgs(argv: string[]): { action: "help" | "version" | "sc
         break;
       }
 
+      case "--no-ml": {
+        if (arg.includes("=")) {
+          throw new CliUsageError("--no-ml does not take a value.");
+        }
+        disableMl = true;
+        break;
+      }
+
       default:
         throw new CliUsageError(`Unknown flag "${flagName}".`);
     }
@@ -197,6 +208,7 @@ export function parseCliArgs(argv: string[]): { action: "help" | "version" | "sc
       ignoreRules,
       maxFileBytes,
       noInlineSuppressions,
+      disableMl,
     },
   };
 }
@@ -257,13 +269,13 @@ function formatTable(result: ScanResult, displayedFindings: Finding[]): string {
   return lines.join("\n");
 }
 
-export function runCli(
+export async function runCli(
   argv: string[],
   io: CliIo = {
     stdout: (t) => process.stdout.write(`${t}\n`),
     stderr: (t) => process.stderr.write(`${t}\n`),
   },
-): number {
+): Promise<number> {
   let parsed: ReturnType<typeof parseCliArgs>;
   try {
     parsed = parseCliArgs(argv);
@@ -287,10 +299,11 @@ export function runCli(
   let result: ScanResult;
   try {
     const collected = collectFiles(opts.targetPath, { maxFileBytes: opts.maxFileBytes });
-    result = analyzeFiles(collected.files, {
+    result = await analyzeFilesAsync(collected.files, {
       maxFileBytes: opts.maxFileBytes,
       ignoreRules: opts.ignoreRules,
       noInlineSuppressions: opts.noInlineSuppressions,
+      disableMl: opts.disableMl,
       skippedFiles: collected.skippedFiles,
     });
   } catch (err) {

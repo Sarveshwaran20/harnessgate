@@ -110,6 +110,11 @@
           "items": { "type": "string" },
           "default": [],
           "description": "Reserved for custom rule manifests (disabled in untrusted workspaces)."
+        },
+        "harnessgate.enableMl": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable offline ONNX ML/DL rules (HG-015..HG-017)."
         }
       }
     }
@@ -118,7 +123,7 @@
     "build": "node esbuild.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "package": "pnpm build && vsce package --no-dependencies"
+    "package": "pnpm build && vsce package --no-dependencies --skip-license"
   },
   "dependencies": {
     "@harnessgate/core": "workspace:*"

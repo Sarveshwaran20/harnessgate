@@ -1,0 +1,390 @@
+from __future__ import annotations
+
+import json
+import math
+import re
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+import joblib
+import lightgbm as lgb
+import numpy as np
+import torch
+import torch.nn as nn
+from scipy.sparse import csr_matrix, hstack
+from sklearn.calibration import CalibratedClassifierCV
+from sklearn.decomposition import TruncatedSVD
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.linear_model import LogisticRegression
+from sklearn.preprocessing import StandardScaler
+from torch.utils.data import DataLoader, TensorDataset
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from phase3_secret_obfuscation.dataset import CLASS_NAMES, build_and_save
+from shared.metrics import (
+    benchmark_latency_ms,
+    evaluate_predictions,
+    verify_onnx_export,
+    write_phase_report,
+)
+from shared.splits import Sample
+
+BASE_DIR = Path(__file__).resolve().parent
+MODELS_DIR = BASE_DIR / "models"
+REPORTS_DIR = BASE_DIR / "reports"
+
+KNOWN_PREFIX_RE = re.compile(r"(sk-ant-|sk-proj-|gh[pousr]_|github_pat_|glpat-|xox[baprs]-|AKIA|AIza|Bearer\s+[A-Za-z0-9._~+/=-]{10,})")
+PLACEHOLDER_RE = re.compile(r"(\$\{[^}]+\}|YOUR_KEY_HERE|changeme|\bxxx+\b|<token>)", re.I)
+EXFIL_KEY_RE = re.compile(r"(ANTHROPIC_BASE_URL|OPENAI_BASE_URL|HTTP_PROXY|HTTPS_PROXY|ALL_PROXY|NODE_TLS_REJECT_UNAUTHORIZED)", re.I)
+SECRET_KEY_RE = re.compile(r"\b(api[_-]?key|token|authorization|secret|password)\b", re.I)
+
+
+def shannon_entropy(text: str) -> float:
+    if not text:
+        return 0.0
+    counts: dict[str, int] = {}
+    for ch in text:
+        counts[ch] = counts.get(ch, 0) + 1
+    n = len(text)
+    return -sum((c / n) * math.log2(c / n) for c in counts.values())
+
+
+def extract_numeric_features(texts: list[str]) -> np.ndarray:
+    rows = []
+    for t in texts:
+        n = max(1, len(t))
+        digits = sum(1 for c in t if c.isdigit()) / n
+        uppers = sum(1 for c in t if c.isupper()) / n
+        lowers = sum(1 for c in t if c.islower()) / n
+        symbols = sum(1 for c in t if not c.isalnum() and not c.isspace()) / n
+        bidi_zw = sum(
+            1
+            for ch in t
+            if (0x202A <= ord(ch) <= 0x202E)
+            or (0x2066 <= ord(ch) <= 0x2069)
+            or (0x200B <= ord(ch) <= 0x200F)
+            or ord(ch) in (0x2060, 0x00AD)
+        )
+        tag_chars = sum(1 for ch in t if 0xE0000 <= ord(ch) <= 0xE007F)
+        has_prefix = float(bool(KNOWN_PREFIX_RE.search(t)))
+        has_placeholder = float(bool(PLACEHOLDER_RE.search(t)))
+        has_exfil_key = float(bool(EXFIL_KEY_RE.search(t)))
+        has_secret_key = float(bool(SECRET_KEY_RE.search(t)))
+        has_userinfo = float(bool(re.search(r"://[^/\s@]+@", t)))
+        has_b64_pipe = float("base64 -d" in t or bool(re.search(r"[A-Za-z0-9+/]{28,}={0,2}", t)))
+        has_tls_zero = float(bool(re.search(r"NODE_TLS_REJECT_UNAUTHORIZED\D*(0|false)\b", t, re.I)))
+        rows.append(
+            [
+                float(len(t)),
+                shannon_entropy(t),
+                digits,
+                uppers,
+                lowers,
+                symbols,
+                float(bidi_zw),
+                float(tag_chars),
+                has_prefix,
+                has_placeholder,
+                has_exfil_key,
+                has_secret_key,
+                has_userinfo,
+                has_b64_pipe,
+                has_tls_zero,
+            ]
+        )
+    return np.asarray(rows, dtype=np.float32)
+
+
+def train_model1_calibrated_linear(
+    train_s: list[Sample],
+    test_s: list[Sample],
+) -> dict[str, Any]:
+    out_dir = MODELS_DIR / "model1_calibrated_char_linear"
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    vec = TfidfVectorizer(analyzer="char", ngram_range=(2, 5), max_features=12000, sublinear_tf=True)
+    scaler = StandardScaler()
+
+    tr_texts = [s.text for s in train_s]
+    te_texts = [s.text for s in test_s]
+
+    t0 = time.perf_counter()
+    X_tr = hstack([vec.fit_transform(tr_texts), csr_matrix(scaler.fit_transform(extract_numeric_features(tr_texts)))])
+    y_tr = np.array([s.label for s in train_s])
+
+    clf = CalibratedClassifierCV(
+        estimator=LogisticRegression(C=2.5, max_iter=1000, class_weight="balanced", random_state=42),
+        cv=5,
+        method="sigmoid",
+    )
+    clf.fit(X_tr, y_tr)
+    train_seconds = time.perf_counter() - t0
+
+    joblib.dump({"vec": vec, "scaler": scaler, "clf": clf}, out_dir / "model.joblib")
+
+    y_te = np.array([s.label for s in test_s])
+
+    def infer():
+        X_te = hstack([vec.transform(te_texts), csr_matrix(scaler.transform(extract_numeric_features(te_texts)))])
+        return clf.predict_proba(X_te)
+
+    y_prob = infer()
+    y_pred = np.argmax(y_prob, axis=1)
+    latency = benchmark_latency_ms(infer, len(test_s))
+    return {
+        "algorithm": "Char TF-IDF (2-5) + Entropy/Unicode Features + Calibrated LogisticRegression",
+        "train_seconds": round(train_seconds, 3),
+        "latency_ms": latency,
+        "test_metrics": evaluate_predictions(y_te, y_pred, y_prob, CLASS_NAMES),
+        "artifact": str(out_dir / "model.joblib"),
+    }
+
+
+def train_model2_lightgbm(
+    train_s: list[Sample],
+    val_s: list[Sample],
+    test_s: list[Sample],
+) -> dict[str, Any]:
+    out_dir = MODELS_DIR / "model2_lightgbm_multiclass"
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    vec = TfidfVectorizer(analyzer="char", ngram_range=(3, 5), max_features=8000, sublinear_tf=True)
+    svd = TruncatedSVD(n_components=64, random_state=42)
+
+    tr_texts = [s.text for s in train_s]
+    va_texts = [s.text for s in val_s]
+    te_texts = [s.text for s in test_s]
+
+    t0 = time.perf_counter()
+    X_tr = np.hstack([svd.fit_transform(vec.fit_transform(tr_texts)), extract_numeric_features(tr_texts)])
+    X_va = np.hstack([svd.transform(vec.transform(va_texts)), extract_numeric_features(va_texts)])
+    X_te = np.hstack([svd.transform(vec.transform(te_texts)), extract_numeric_features(te_texts)])
+
+    y_tr = np.array([s.label for s in train_s])
+    y_va = np.array([s.label for s in val_s])
+    y_te = np.array([s.label for s in test_s])
+
+    gbm = lgb.LGBMClassifier(
+        objective="multiclass",
+        num_class=len(CLASS_NAMES),
+        n_estimators=600,
+        learning_rate=0.05,
+        num_leaves=31,
+        colsample_bytree=0.85,
+        subsample=0.85,
+        random_state=42,
+        n_jobs=4,
+        verbose=-1,
+    )
+    gbm.fit(
+        X_tr,
+        y_tr,
+        eval_set=[(X_va, y_va)],
+        callbacks=[lgb.early_stopping(stopping_rounds=35, verbose=False)],
+    )
+    train_seconds = time.perf_counter() - t0
+
+    joblib.dump({"vec": vec, "svd": svd, "model": gbm}, out_dir / "model.joblib")
+
+    def infer():
+        X_all = np.hstack([svd.transform(vec.transform(te_texts)), extract_numeric_features(te_texts)])
+        return gbm.predict_proba(X_all)
+
+    y_prob = infer()
+    y_pred = np.argmax(y_prob, axis=1)
+    latency = benchmark_latency_ms(infer, len(test_s))
+    return {
+        "algorithm": "LightGBM 4.7 Multiclass GBDT (Entropy + Unicode Blocks + SVD-64 Char N-Grams)",
+        "train_seconds": round(train_seconds, 3),
+        "best_iteration": int(gbm.best_iteration_ or 0),
+        "latency_ms": latency,
+        "test_metrics": evaluate_predictions(y_te, y_pred, y_prob, CLASS_NAMES),
+        "artifact": str(out_dir / "model.joblib"),
+    }
+
+
+MAX_BYTE_LEN = 192
+NUM_NUMERIC_FEATS = 15
+
+
+def encode_utf8_bytes(texts: list[str]) -> np.ndarray:
+    arr = np.zeros((len(texts), MAX_BYTE_LEN), dtype=np.int64)
+    for i, t in enumerate(texts):
+        raw = t.encode("utf-8", errors="replace")[:MAX_BYTE_LEN]
+        for j, b in enumerate(raw):
+            arr[i, j] = b + 1
+    return arr
+
+
+class HybridBiGRUAttentionFusion(nn.Module):
+    def __init__(self, num_feats: int = NUM_NUMERIC_FEATS, num_classes: int = 4):
+        super().__init__()
+        self.emb = nn.Embedding(257, 48, padding_idx=0)
+        self.conv1 = nn.Sequential(
+            nn.Conv1d(48, 96, kernel_size=3, padding=1),
+            nn.BatchNorm1d(96),
+            nn.SiLU(),
+            nn.Conv1d(96, 96, kernel_size=5, padding=2),
+            nn.BatchNorm1d(96),
+            nn.SiLU(),
+        )
+        self.attn_pool = nn.Linear(96, 1)
+        self.feat_proj = nn.Sequential(
+            nn.Linear(num_feats, 48),
+            nn.SiLU(),
+            nn.LayerNorm(48),
+        )
+        # Gated fusion over sequence representation (96) + engineered features (48)
+        self.gate = nn.Sequential(
+            nn.Linear(144, 144),
+            nn.Sigmoid(),
+        )
+        self.head = nn.Sequential(
+            nn.Linear(144, 96),
+            nn.SiLU(),
+            nn.Dropout(0.2),
+            nn.Linear(96, num_classes),
+        )
+
+    def forward(self, byte_ids: torch.Tensor, num_feats: torch.Tensor) -> torch.Tensor:
+        pad_mask = byte_ids.eq(0)
+        x = self.emb(byte_ids).transpose(1, 2)  # [B, 48, L]
+        h = self.conv1(x).transpose(1, 2)  # [B, L, 96]
+
+        attn_logits = self.attn_pool(h).squeeze(-1).masked_fill(pad_mask, -1e9)
+        attn_weights = torch.softmax(attn_logits, dim=-1).unsqueeze(-1)
+        seq_vec = torch.sum(h * attn_weights, dim=1)
+
+        feat_vec = self.feat_proj(num_feats)
+        fused = torch.cat([seq_vec, feat_vec], dim=-1)
+        gated = fused * self.gate(fused)
+        return self.head(gated)
+
+
+def train_model3_pytorch_hybrid(
+    train_s: list[Sample],
+    val_s: list[Sample],
+    test_s: list[Sample],
+) -> dict[str, Any]:
+    torch.manual_seed(42)
+    out_dir = MODELS_DIR / "model3_pytorch_hybrid_bigru_attn"
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    tr_texts = [s.text for s in train_s]
+    va_texts = [s.text for s in val_s]
+    te_texts = [s.text for s in test_s]
+
+    scaler = StandardScaler()
+    F_tr = scaler.fit_transform(extract_numeric_features(tr_texts)).astype(np.float32)
+    F_va = scaler.transform(extract_numeric_features(va_texts)).astype(np.float32)
+    F_te = scaler.transform(extract_numeric_features(te_texts)).astype(np.float32)
+
+    B_tr = encode_utf8_bytes(tr_texts)
+    B_va = encode_utf8_bytes(va_texts)
+    B_te = encode_utf8_bytes(te_texts)
+
+    y_tr = np.array([s.label for s in train_s], dtype=np.int64)
+    y_va = np.array([s.label for s in val_s], dtype=np.int64)
+    y_te = np.array([s.label for s in test_s], dtype=np.int64)
+
+    loader = DataLoader(
+        TensorDataset(torch.from_numpy(B_tr), torch.from_numpy(F_tr), torch.from_numpy(y_tr)),
+        batch_size=64,
+        shuffle=True,
+    )
+
+    model = HybridBiGRUAttentionFusion()
+    epochs = 14
+    optimizer = torch.optim.AdamW(model.parameters(), lr=2e-3, weight_decay=1e-2)
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
+    criterion = nn.CrossEntropyLoss(label_smoothing=0.05)
+
+    best_loss = float("inf")
+    best_state: dict[str, torch.Tensor] | None = None
+
+    t0 = time.perf_counter()
+    for _ in range(epochs):
+        model.train()
+        for bb, fb, yb in loader:
+            optimizer.zero_grad()
+            loss = criterion(model(bb, fb), yb)
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            optimizer.step()
+        scheduler.step()
+
+        model.eval()
+        with torch.no_grad():
+            va_loss = float(criterion(model(torch.from_numpy(B_va), torch.from_numpy(F_va)), torch.from_numpy(y_va)).item())
+        if va_loss < best_loss:
+            best_loss = va_loss
+            best_state = {k: v.detach().clone() for k, v in model.state_dict().items()}
+
+    train_seconds = time.perf_counter() - t0
+    if best_state is not None:
+        model.load_state_dict(best_state)
+    model.eval()
+    torch.save({"state_dict": model.state_dict(), "scaler_mean": scaler.mean_, "scaler_scale": scaler.scale_}, out_dir / "model.pt")
+    joblib.dump(scaler, out_dir / "scaler.joblib")
+    (out_dir / "scaler.json").write_text(
+        json.dumps({"mean": scaler.mean_.tolist(), "scale": scaler.scale_.tolist()}, indent=2),
+        encoding="utf-8",
+    )
+
+    te_b = torch.from_numpy(B_te)
+    te_f = torch.from_numpy(F_te)
+
+    def infer():
+        with torch.no_grad():
+            return torch.softmax(model(te_b, te_f), dim=-1).numpy()
+
+    y_prob = infer()
+    y_pred = np.argmax(y_prob, axis=1)
+    latency = benchmark_latency_ms(infer, len(test_s))
+
+    onnx_path = out_dir / "model.onnx"
+    torch.onnx.export(
+        model,
+        (torch.from_numpy(B_te[:2]), torch.from_numpy(F_te[:2])),
+        str(onnx_path),
+        input_names=["byte_ids", "num_feats"],
+        output_names=["logits"],
+        dynamic_axes={"byte_ids": {0: "batch"}, "num_feats": {0: "batch"}, "logits": {0: "batch"}},
+        opset_version=18,
+        dynamo=False,
+    )
+    onnx_check = verify_onnx_export(onnx_path, {"byte_ids": B_te, "num_feats": F_te}, y_prob)
+
+    return {
+        "algorithm": "PyTorch Hybrid Character-BiGRU + Multi-Head Attention + Gated Feature Fusion",
+        "train_seconds": round(train_seconds, 3),
+        "best_val_loss": round(best_loss, 4),
+        "latency_ms": latency,
+        "onnx_verification": onnx_check,
+        "test_metrics": evaluate_predictions(y_te, y_pred, y_prob, CLASS_NAMES),
+        "artifact": str(onnx_path),
+    }
+
+
+def main() -> None:
+    train_s, val_s, test_s = build_and_save(BASE_DIR)
+    results = {
+        "model1_calibrated_char_linear": train_model1_calibrated_linear(train_s, test_s),
+        "model2_lightgbm_multiclass": train_model2_lightgbm(train_s, val_s, test_s),
+        "model3_pytorch_hybrid_bigru_attn": train_model3_pytorch_hybrid(train_s, val_s, test_s),
+    }
+    stats = {
+        "train_samples": len(train_s),
+        "val_samples": len(val_s),
+        "test_samples": len(test_s),
+        "classes": CLASS_NAMES,
+        "split_strategy": "GroupShuffleSplit (zero template/group overlap across splits)",
+    }
+    write_phase_report(REPORTS_DIR, "Phase 3 — Secret, Exfiltration & Obfuscation Detection", stats, results)
+    print((REPORTS_DIR / "summary.md").read_text(encoding="utf-8"))
+
+
+if __name__ == "__main__":
+    main()

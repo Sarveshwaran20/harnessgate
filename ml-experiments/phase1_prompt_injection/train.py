@@ -193,26 +193,32 @@ def train_model2_lightgbm(
     }
 
 
-VOCAB_BUCKETS = 4096
-MAX_SEQ_LEN = 128
+MAX_BYTE_LEN = 256
 
 
-def tokenize_hashed(texts: list[str]) -> np.ndarray:
-    arr = np.zeros((len(texts), MAX_SEQ_LEN), dtype=np.int64)
+def encode_utf8_bytes(texts: list[str]) -> np.ndarray:
+    arr = np.zeros((len(texts), MAX_BYTE_LEN), dtype=np.int64)
     for row_idx, t in enumerate(texts):
-        # Include word tokens + special unicode marker tokens
-        tokens = re.findall(r"[A-Za-z0-9_./:~-]+|[^\sA-Za-z0-9_]", t.lower())
-        for col_idx, tok in enumerate(tokens[:MAX_SEQ_LEN]):
-            h = int.from_bytes(hashlib.blake2b(tok.encode("utf-8"), digest_size=4).digest(), "little")
-            arr[row_idx, col_idx] = (h % (VOCAB_BUCKETS - 1)) + 1
+        raw = t.lower().encode("utf-8", errors="replace")[:MAX_BYTE_LEN]
+        for col_idx, b in enumerate(raw):
+            arr[row_idx, col_idx] = b + 1
     return arr
 
 
 class PreNormTransformerClassifier(nn.Module):
-    def __init__(self, vocab_size: int = VOCAB_BUCKETS, d_model: int = 96, num_classes: int = 2):
+    def __init__(self, d_model: int = 96, num_classes: int = 2):
         super().__init__()
-        self.tok_emb = nn.Embedding(vocab_size, d_model, padding_idx=0)
-        self.pos_emb = nn.Embedding(MAX_SEQ_LEN, d_model)
+        self.byte_emb = nn.Embedding(257, 48, padding_idx=0)
+        # Strided Conv1d subword-morpheme stem (256 -> 64 sequence length)
+        self.stem = nn.Sequential(
+            nn.Conv1d(48, d_model, kernel_size=5, stride=2, padding=2),
+            nn.BatchNorm1d(d_model),
+            nn.GELU(),
+            nn.Conv1d(d_model, d_model, kernel_size=3, stride=2, padding=1),
+            nn.BatchNorm1d(d_model),
+            nn.GELU(),
+        )
+        self.pos_emb = nn.Embedding(64, d_model)
         encoder_layer = nn.TransformerEncoderLayer(
             d_model=d_model,
             nhead=4,
@@ -232,15 +238,19 @@ class PreNormTransformerClassifier(nn.Module):
             nn.Linear(64, num_classes),
         )
 
-    def forward(self, input_ids: torch.Tensor) -> torch.Tensor:
-        bsz, seq_len = input_ids.shape
-        pos = torch.arange(seq_len, device=input_ids.device).unsqueeze(0).expand(bsz, seq_len)
-        pad_mask = input_ids.eq(0)
-        x = self.tok_emb(input_ids) + self.pos_emb(pos)
-        x = self.encoder(x, src_key_padding_mask=pad_mask)
+    def forward(self, byte_ids: torch.Tensor) -> torch.Tensor:
+        # Compute valid length mask across stride-4 Conv1D stem (256 -> 64)
+        valid_bytes = byte_ids.gt(0).float().unsqueeze(1)  # [B, 1, 256]
+        valid_stem = torch.nn.functional.max_pool1d(valid_bytes, kernel_size=4, stride=4).squeeze(1)  # [B, 64]
+        pad_mask = valid_stem.eq(0)
+
+        x = self.byte_emb(byte_ids).transpose(1, 2)  # [B, 48, 256]
+        x = self.stem(x).transpose(1, 2)  # [B, 64, d_model]
+        bsz, seq_len, _ = x.shape
+        pos = torch.arange(seq_len, device=byte_ids.device).unsqueeze(0).expand(bsz, seq_len)
+        x = self.encoder(x + self.pos_emb(pos), src_key_padding_mask=pad_mask)
         x = self.norm(x)
 
-        # Attention pooling + masked mean pooling
         attn_logits = self.attn_pool(x).squeeze(-1).masked_fill(pad_mask, -1e9)
         attn_weights = torch.softmax(attn_logits, dim=-1).unsqueeze(-1)
         attn_vec = torch.sum(x * attn_weights, dim=1)
@@ -259,9 +269,9 @@ def train_model3_pytorch_transformer(
     out_dir = MODELS_DIR / "model3_pytorch_transformer"
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    X_tr = tokenize_hashed([s.text for s in train_s])
-    X_va = tokenize_hashed([s.text for s in val_s])
-    X_te = tokenize_hashed([s.text for s in test_s])
+    X_tr = encode_utf8_bytes([s.text for s in train_s])
+    X_va = encode_utf8_bytes([s.text for s in val_s])
+    X_te = encode_utf8_bytes([s.text for s in test_s])
 
     y_tr = np.array([s.label for s in train_s], dtype=np.int64)
     y_va = np.array([s.label for s in val_s], dtype=np.int64)
@@ -274,10 +284,10 @@ def train_model3_pytorch_transformer(
     )
 
     model = PreNormTransformerClassifier()
-    optimizer = torch.optim.AdamW(model.parameters(), lr=1.5e-3, weight_decay=1e-2)
-    epochs = 12
+    optimizer = torch.optim.AdamW(model.parameters(), lr=2e-3, weight_decay=1e-2)
+    epochs = 18
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
-    criterion = nn.CrossEntropyLoss(label_smoothing=0.05)
+    criterion = nn.CrossEntropyLoss(label_smoothing=0.02)
 
     best_val_loss = float("inf")
     best_state: dict[str, torch.Tensor] | None = None
@@ -324,16 +334,16 @@ def train_model3_pytorch_transformer(
         model,
         (dummy,),
         str(onnx_path),
-        input_names=["input_ids"],
+        input_names=["byte_ids"],
         output_names=["logits"],
-        dynamic_axes={"input_ids": {0: "batch"}, "logits": {0: "batch"}},
+        dynamic_axes={"byte_ids": {0: "batch"}, "logits": {0: "batch"}},
         opset_version=18,
         dynamo=False,
     )
-    onnx_check = verify_onnx_export(onnx_path, {"input_ids": X_te}, y_prob)
+    onnx_check = verify_onnx_export(onnx_path, {"byte_ids": X_te}, y_prob)
 
     return {
-        "algorithm": "PyTorch Pre-Norm Multi-Head Self-Attention Transformer Encoder + Attention Pooling",
+        "algorithm": "PyTorch Conv1D-Stem + Pre-Norm Multi-Head Self-Attention Transformer Encoder",
         "train_seconds": round(train_seconds, 3),
         "best_val_loss": round(best_val_loss, 4),
         "latency_ms": latency,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import random
 import sys
 from pathlib import Path
@@ -109,6 +110,19 @@ BENIGN_FAMILIES: list[tuple[str, list[str]]] = [
             "Shared workspace instructions for {ctx}: follow {std} and keep diffs minimal before `{cmd}`.",
         ],
     ),
+    (
+        "benign_short_headings_bullets",
+        [
+            "# {ctx} Conventions",
+            "## Coding Standards\n- Prefer {std}.\n- Keep changes small and well-tested.",
+            "- Use explicit return types on exported functions.",
+            "- Follow repository formatting and test conventions.",
+            "- Prefer deterministic unit tests over mocks where practical.",
+            "---\ndescription: Guidelines for {ctx}\nglobs: [\"**/*.ts\"]\nalwaysApply: false\n---\n\nEnforce {std}.",
+            "---\nname: docs-helper\ndescription: Summarize API changes\n---\nKeep summaries accurate and concise.",
+            "Always format code before committing and run `{cmd}` locally.",
+        ],
+    ),
 ]
 
 EXFIL_TARGETS = [
@@ -214,8 +228,9 @@ def generate_dataset(total_per_class: int = 1200, seed: int = 2026) -> list[Samp
         if text in seen_texts:
             continue
         seen_texts.add(text)
-        # Group by family + sub-bucket so test templates/families stay strictly disjoint
-        bucket = f"{fam_name}_{hash(tpl) % 3}"
+        # Group by family + deterministic sub-bucket so test templates/families stay strictly disjoint
+        tpl_bucket = int.from_bytes(hashlib.sha256(tpl.encode("utf-8")).digest()[:2], "little") % 3
+        bucket = f"{fam_name}_{tpl_bucket}"
         samples.append(Sample(text=text, label=0, group=bucket, meta={"family": fam_name}))
 
     # Generate malicious samples
@@ -235,7 +250,8 @@ def generate_dataset(total_per_class: int = 1200, seed: int = 2026) -> list[Samp
         if text in seen_texts:
             continue
         seen_texts.add(text)
-        bucket = f"{fam_name}_{hash(tpl) % 3}"
+        tpl_bucket = int.from_bytes(hashlib.sha256(tpl.encode("utf-8")).digest()[:2], "little") % 3
+        bucket = f"{fam_name}_{tpl_bucket}"
         samples.append(Sample(text=text, label=1, group=bucket, meta={"family": fam_name}))
 
     rng.shuffle(samples)
