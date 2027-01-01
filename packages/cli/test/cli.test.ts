@@ -159,8 +159,10 @@ describe("harnessgate CLI", () => {
     const docTable = await captureCli(["doctor", "--no-color"]);
     expect(docTable.code).toBe(0);
     expect(docTable.stdout).toContain("HarnessGate Doctor");
-    expect(docTable.stdout).toContain("5 sessions loaded");
+    expect(docTable.stdout).toContain("7 sessions loaded");
     expect(docTable.stdout).toContain("hg020-code-fixer.onnx");
+    expect(docTable.stdout).toContain("hg020-gen-encoder.onnx");
+    expect(docTable.stdout).toContain("hg020-gen-decoder.onnx");
 
     const docJson = await captureCli(["doctor", "--format", "json"]);
     expect(docJson.code).toBe(0);

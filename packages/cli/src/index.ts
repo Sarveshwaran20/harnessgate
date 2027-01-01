@@ -32,10 +32,13 @@ export {
   createTheme,
   formatBytes,
   formatSeverityBadge,
+  getTerminalBoxWidth,
   renderBar,
   renderBoxSection,
   renderLogoBanner,
   runWithAsciiAnimation,
+  stripAnsi,
+  visibleLength,
   type AnsiTheme,
 } from "./ui.js";
 

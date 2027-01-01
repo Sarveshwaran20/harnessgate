@@ -23,6 +23,24 @@ export interface AnsiTheme {
   whiteBold: string;
 }
 
+const ANSI_ESCAPE_RE = /\x1b\[[0-9;]*m/g;
+
+export function stripAnsi(text: string): string {
+  return text.replace(ANSI_ESCAPE_RE, "");
+}
+
+export function visibleLength(text: string): number {
+  return stripAnsi(text).length;
+}
+
+export function getTerminalBoxWidth(): number {
+  const cols =
+    typeof process.stdout?.columns === "number" && process.stdout.columns > 0
+      ? process.stdout.columns
+      : 84;
+  return Math.max(58, Math.min(76, cols - 2));
+}
+
 export function createTheme(noColor: boolean): AnsiTheme {
   const envNoColor =
     process.env.NO_COLOR !== undefined && process.env.NO_COLOR !== "";
@@ -82,22 +100,22 @@ export function createTheme(noColor: boolean): AnsiTheme {
 }
 
 export function renderLogoBanner(version: string, theme: AnsiTheme): string {
-  const innerWidth = 74;
-  const boxLine = (content: string) => `  │ ${content.padEnd(innerWidth)} │`;
+  const innerWidth = 70;
+  const boxLine = (content: string) => `│ ${content.padEnd(innerWidth)} │`;
   const banner = [
-    { text: `  ╭── HARNESSGATE ${"─".repeat(innerWidth - 13)}╮`, kind: "frame" },
-    { text: boxLine(" ██╗  ██╗ █████╗ ██████╗ ███╗   ██╗███████╗███████╗███████╗    /\\    "), kind: "g1" },
-    { text: boxLine(" ██║  ██║██╔══██╗██╔══██╗████╗  ██║██╔════╝██╔════╝██╔════╝   /◈ \\   "), kind: "g1" },
-    { text: boxLine(" ███████║███████║██████╔╝██╔██╗ ██║█████╗  ███████╗███████╗  │ HG │  "), kind: "g2" },
-    { text: boxLine(" ██╔══██║██╔══██║██╔══██╗██║╚██╗██║██╔══╝  ╚════██║╚════██║   \\  /   "), kind: "g3" },
-    { text: boxLine(" ██║  ██║██║  ██║██║  ██║██║ ╚████║███████╗███████║███████║    \\/    "), kind: "g3" },
-    { text: boxLine(" ╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═══╝╚══════╝╚══════╝╚══════╝          "), kind: "g4" },
-    { text: boxLine("  ██████╗  █████╗ ████████╗███████╗    Offline code & config scanner"), kind: "g4" },
-    { text: boxLine(" ██╔════╝ ██╔══██╗╚══██╔══╝██╔════╝    19 checks, 5 local ML models"), kind: "g5" },
-    { text: boxLine(` ██║  ███╗███████║   ██║   █████╗      Version ${version}`), kind: "g5" },
-    { text: boxLine(" ██║   ██║██╔══██║   ██║   ██╔══╝      Runs locally, no network calls"), kind: "g6" },
-    { text: boxLine(" ╚██████╔╝██║  ██║   ██║   ███████╗"), kind: "g6" },
-    { text: `  ╰──${"─".repeat(innerWidth)}╯`, kind: "frame" },
+    { text: `╭── HARNESSGATE ${"─".repeat(innerWidth - 13)}╮`, kind: "frame" },
+    { text: boxLine("██╗  ██╗ █████╗ ██████╗ ███╗   ██╗███████╗███████╗███████╗    /\\    "), kind: "g1" },
+    { text: boxLine("██║  ██║██╔══██╗██╔══██╗████╗  ██║██╔════╝██╔════╝██╔════╝   /◈ \\   "), kind: "g1" },
+    { text: boxLine("███████║███████║██████╔╝██╔██╗ ██║█████╗  ███████╗███████╗  │ HG │  "), kind: "g2" },
+    { text: boxLine("██╔══██║██╔══██║██╔══██╗██║╚██╗██║██╔══╝  ╚════██║╚════██║   \\  /   "), kind: "g3" },
+    { text: boxLine("██║  ██║██║  ██║██║  ██║██║ ╚████║███████╗███████║███████║    \\/    "), kind: "g3" },
+    { text: boxLine("╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═══╝╚══════╝╚══════╝╚══════╝          "), kind: "g4" },
+    { text: boxLine(" ██████╗  █████╗ ████████╗███████╗   Offline code & config scanner"), kind: "g4" },
+    { text: boxLine("██╔════╝ ██╔══██╗╚══██╔══╝██╔════╝   19 checks, offline AI models"), kind: "g5" },
+    { text: boxLine(`██║  ███╗███████║   ██║   █████╗     Version ${version}`), kind: "g5" },
+    { text: boxLine("██║   ██║██╔══██║   ██║   ██╔══╝     Runs locally, no network"), kind: "g6" },
+    { text: boxLine("╚██████╔╝██║  ██║   ██║   ███████╗"), kind: "g6" },
+    { text: `╰──${"─".repeat(innerWidth)}╯`, kind: "frame" },
   ] as const;
 
   if (!theme.enabled) {
@@ -138,7 +156,13 @@ export function formatSeverityBadge(severity: Severity, theme: AnsiTheme): strin
   }
 }
 
-export function renderBar(value: number, max: number, width: number, color: string, theme: AnsiTheme): string {
+export function renderBar(
+  value: number,
+  max: number,
+  width: number,
+  color: string,
+  theme: AnsiTheme,
+): string {
   const filled = max > 0 ? Math.max(value > 0 ? 1 : 0, Math.round((value / max) * width)) : 0;
   const empty = Math.max(0, width - filled);
   if (!theme.enabled) {
@@ -153,21 +177,85 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+function wrapPlainLine(line: string, innerWidth: number): string[] {
+  if (line.length <= innerWidth) {
+    return [line];
+  }
+  const contMatch = /^([+-]?\s*(?:[A-Za-z0-9_.-]+:\s+))(.*)$/.exec(line);
+  const indent = contMatch ? " ".repeat(Math.min(14, contMatch[1]!.length)) : "  ";
+  const words = line.split(" ");
+  const out: string[] = [];
+  let current = "";
+
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word;
+    if (candidate.length <= innerWidth) {
+      current = candidate;
+    } else {
+      if (current) out.push(current);
+      if (word.length > innerWidth) {
+        let rest = word;
+        while (rest.length > innerWidth) {
+          const sliceLen = out.length === 0 ? innerWidth : Math.max(12, innerWidth - indent.length);
+          out.push((out.length === 0 ? "" : indent) + rest.slice(0, sliceLen));
+          rest = rest.slice(sliceLen);
+        }
+        current = rest ? `${indent}${rest}` : "";
+      } else {
+        current = out.length > 0 ? `${indent}${word}` : word;
+      }
+    }
+  }
+  if (current) out.push(current);
+  return out;
+}
+
+function wrapRowWithAnsi(row: string, innerWidth: number): string[] {
+  const visLen = visibleLength(row);
+  if (visLen <= innerWidth) {
+    return [row];
+  }
+  const singleAnsi = /^(\x1b\[[0-9;]*m)([^\x1b]+)(\x1b\[0m)$/.exec(row);
+  if (singleAnsi) {
+    return wrapPlainLine(singleAnsi[2]!, innerWidth).map(
+      (chunk) => `${singleAnsi[1]}${chunk}${singleAnsi[3]}`,
+    );
+  }
+  if (row.includes("\x1b[")) {
+    return wrapPlainLine(stripAnsi(row), innerWidth);
+  }
+  return wrapPlainLine(row, innerWidth);
+}
+
 export function renderBoxSection(title: string, rows: readonly string[], theme: AnsiTheme): string {
-  const width = 76;
-  const pad = Math.max(2, width - title.length - 5);
+  const boxWidth = getTerminalBoxWidth();
+  const innerWidth = boxWidth - 4;
+  const topPad = Math.max(2, boxWidth - title.length - 6);
+
+  const bodyLines: string[] = [];
+  for (const row of rows) {
+    for (const wrapped of wrapRowWithAnsi(row, innerWidth)) {
+      const padRight = " ".repeat(Math.max(0, innerWidth - visibleLength(wrapped)));
+      if (!theme.enabled) {
+        bodyLines.push(`| ${wrapped}${padRight} |`);
+      } else {
+        bodyLines.push(`${theme.gray}│${theme.reset} ${wrapped}${padRight} ${theme.gray}│${theme.reset}`);
+      }
+    }
+  }
+
   if (!theme.enabled) {
     return [
-      `+-- ${title} ${"-".repeat(pad)}+`,
-      ...rows.map((r) => `| ${r}`),
-      `+${"-".repeat(width - 2)}+`,
+      `+-- ${title} ${"-".repeat(topPad)}+`,
+      ...bodyLines,
+      `+${"-".repeat(boxWidth - 2)}+`,
     ].join("\n");
   }
 
   return [
-    `${theme.gray}╭── ${theme.cyan}${theme.bold}${title}${theme.reset} ${theme.gray}${"─".repeat(pad)}╮${theme.reset}`,
-    ...rows.map((row) => `${theme.gray}│${theme.reset} ${row}`),
-    `${theme.gray}╰${"─".repeat(width - 2)}╯${theme.reset}`,
+    `${theme.gray}╭── ${theme.cyan}${theme.bold}${title}${theme.reset} ${theme.gray}${"─".repeat(topPad)}╮${theme.reset}`,
+    ...bodyLines,
+    `${theme.gray}╰${"─".repeat(boxWidth - 2)}╯${theme.reset}`,
   ].join("\n");
 }
 
@@ -183,7 +271,7 @@ export async function runWithAsciiAnimation<T>(
   const spinnerFrames = ["[|]", "[/]", "[-]", "[\\]"];
   const pulseFrames = ["[>---]", "[=>--]", "[==>-]", "[===>]", "[==<-]", "[=<--]"];
   let tick = 0;
-  let phase = "Scanning workspace files & safety boundaries...";
+  let phase = "Finding files to check...";
   const start = performance.now();
 
   const renderFrame = () => {

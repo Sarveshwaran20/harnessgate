@@ -726,6 +726,9 @@ async function runDoctor(opts: ParsedDoctorOptions, io: CliIo): Promise<number> 
     "hg020-code-fixer.onnx",
     "hg020-scaler.json",
     "hg020-classes.json",
+    "hg020-gen-encoder.onnx",
+    "hg020-gen-decoder.onnx",
+    "hg020-gen-vocab.json",
   ];
 
   const artifacts = artifactNames.map((name) => {
@@ -786,7 +789,7 @@ async function runDoctor(opts: ParsedDoctorOptions, io: CliIo): Promise<number> 
   const envRows = [
     `Node Runtime: ${process.version} (${process.platform}/${process.arch})`,
     `Rule Engine:  ${ruleCount} rules (HG-001..HG-014 + HG-019 static, HG-015..HG-018 ONNX-ML + HG-020 AI Fixer)`,
-    `ONNX Runtime: ${statusTag}${onnxReady ? ` (5 sessions loaded in ${loadMs.toFixed(1)} ms)` : ` (${onnxError ?? "unavailable"})`}`,
+    `ONNX Runtime: ${statusTag}${onnxReady ? ` (7 sessions loaded in ${loadMs.toFixed(1)} ms)` : ` (${onnxError ?? "unavailable"})`}`,
     `Models Dir:   ${modelsDir}`,
   ];
   out.push(renderBoxSection("HarnessGate Doctor", envRows, theme));
@@ -1035,15 +1038,20 @@ async function runAiFixWorkflow(
   for (let idx = 0; idx < proposals.length; idx++) {
     const p = proposals[idx]!;
     const confStr = `${(p.confidence * 100).toFixed(1)}%`;
+    const beforeRow = `- before:    ${p.beforeLine.trim()}`;
+    const afterRow =
+      p.afterLine !== undefined
+        ? `+ after:     ${p.afterLine.trim()}`
+        : "+ fix note:  Manual code refactor recommended for this line.";
     const rows = [
       `Issue:       [${p.finding.ruleId}] ${p.relativePath}:${p.line} (${p.finding.severity.toUpperCase()})`,
       `What failed: ${sanitizeText(p.finding.message)}`,
       `Explanation: ${p.explanation}`,
-      `AI Model:    hg020-code-fixer -> ${p.strategy} (${confStr} confidence)`,
-      `- before:    ${p.beforeLine.trim()}`,
-      ...(p.afterLine !== undefined
-        ? [`+ after:     ${p.afterLine.trim()}`]
-        : ["+ fix note:  Manual code refactor recommended for this line."]),
+      `AI Model:    hg020-code-fixer (seq2seq) -> ${p.strategy} (${confStr} confidence)`,
+      theme.enabled ? `${theme.red}${beforeRow}${theme.reset}` : beforeRow,
+      theme.enabled
+        ? `${p.afterLine !== undefined ? theme.green : theme.yellow}${afterRow}${theme.reset}`
+        : afterRow,
     ];
     io.stdout(renderBoxSection(`Issue ${idx + 1} of ${proposals.length}`, rows, theme));
     io.stdout("");

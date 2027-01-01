@@ -1,7 +1,7 @@
-# HarnessGate ML & DL Pipelines (5 Phases)
+# HarnessGate ML & DL Pipelines (6 Phases)
 
-This directory contains offline, reproducible ML/DL training pipelines across 5 phase folders.
-The exported INT8 / FP32 ONNX models power offline scanner rules `HG-015`..`HG-018` and the offline AI Code Fixer (`hg020-code-fixer.onnx`).
+This directory contains offline, reproducible ML/DL training pipelines across 6 phase folders.
+The exported INT8 / FP32 ONNX models power offline scanner rules `HG-015`..`HG-018` and the offline AI Code Fixer (`hg020-code-fixer.onnx` + generative Seq2Seq `hg020-gen-encoder.onnx` / `hg020-gen-decoder.onnx`).
 
 ## Phases
 
@@ -26,6 +26,10 @@ The exported INT8 / FP32 ONNX models power offline scanner rules `HG-015`..`HG-0
    - Model 2: `LightGBM 4.7` MultiClass GBDT (`SVD-80` char n-grams + AST signals)
    - Model 3 (**Production ONNX**): PyTorch 3-Layer `RoPE` + `RMSNorm` + `SwiGLU` Multi-Scale Code-Fixer Transformer (`model3_pytorch_rope_code_fixer/model.onnx` -> `packages/core/models/hg020-code-fixer.onnx`, `hg020-scaler.json`, `hg020-classes.json`)
 
+6. **`phase6_generative_fixer/`** (`hg020-gen-encoder.onnx` + `hg020-gen-decoder.onnx`) — Generative Offline Seq2Seq Code-Fixer Transformer (`1,131,009` params, `CodeBpeTokenizer` 355-vocab BPE+UTF-8 byte fallback, 2-layer Encoder + 2-layer Cross-Attention Causal Decoder with dedicated Bilinear Pointer-Copy gate):
+   - Trained & evaluated on disjoint identifier pools (`4,706` train / `908` val / `929` held-out test, `95.26%` exact character-for-character match on unseen variable names, `4/4` zero-shot unseen code probes exact)
+   - Production ONNX (`encoder.onnx` `1917.44 KB` + `decoder.onnx` `2750.49 KB` + `vocab.json` -> `packages/core/models/hg020-gen-encoder.onnx`, `hg020-gen-decoder.onnx`, `hg020-gen-vocab.json`)
+
 ## Running
 
 ```bash
@@ -34,4 +38,5 @@ ml-experiments/.venv/bin/python ml-experiments/phase2_command_risk/train.py
 ml-experiments/.venv/bin/python ml-experiments/phase3_secret_obfuscation/train.py
 ml-experiments/.venv/bin/python ml-experiments/phase4_permission_escalation/train.py
 ml-experiments/.venv/bin/python ml-experiments/phase5_code_fixer/train.py
+ml-experiments/.venv/bin/python ml-experiments/phase6_generative_fixer/train.py
 ```

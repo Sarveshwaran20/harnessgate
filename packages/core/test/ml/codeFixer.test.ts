@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { predictCodeFix } from "../../src/ml/engine.js";
+import { generateCodeFix, predictCodeFix } from "../../src/ml/engine.js";
 
-describe("Phase 5 ONNX code-fixer model (hg020-code-fixer.onnx)", () => {
+describe("Phase 5 & 6 ONNX code-fixer models (classifier + generative Seq2Seq)", () => {
   it("classifies code/config vulnerabilities to exact repair strategies with high confidence", async () => {
     const samples = [
       'statusDiv.innerHTML = `SYS.HUNGER: <span>${spriteHunger}%</span>`;',
@@ -23,6 +23,28 @@ describe("Phase 5 ONNX code-fixer model (hg020-code-fixer.onnx)", () => {
     expect(preds[6]?.strategy).toBe("manual_review");
     for (const p of preds) {
       expect(p.confidence).toBeGreaterThan(0.8);
+    }
+  });
+
+  it("generates secure replacement code via autoregressive Seq2Seq ONNX on unseen variable names", async () => {
+    const prompts = [
+      'fix:HG-019||if (outputDisplay) outputDisplay.innerHTML = "";',
+      'fix:HG-019||statusDiv.innerHTML = `SYS.HUNGER: <span>${spriteHunger}%</span>`;',
+      'fix:HG-019||brandNewWidget42.query(`SELECT * FROM orders WHERE email = ${tenantSlug}`);',
+      'fix:HG-019||const secretKey9 = process.env.PORTAL_SECRET || "fallback123";',
+      'fix:HG-004||"enableAllProjectMcpServers": true',
+    ];
+
+    const generated = await generateCodeFix(prompts);
+    expect(generated[0]?.generatedCode).toBe('if (outputDisplay) outputDisplay.textContent = "";');
+    expect(generated[1]?.generatedCode).toBe('statusDiv.textContent = `SYS.HUNGER: ${spriteHunger}%`;');
+    expect(generated[2]?.generatedCode).toBe(
+      'brandNewWidget42.query("SELECT * FROM orders WHERE email = ?", [tenantSlug]);',
+    );
+    expect(generated[3]?.generatedCode).toBe("const secretKey9 = process.env.PORTAL_SECRET;");
+    expect(generated[4]?.generatedCode).toBe('"enableAllProjectMcpServers": false');
+    for (const g of generated) {
+      expect(g.confidence).toBeGreaterThan(0.85);
     }
   });
 });

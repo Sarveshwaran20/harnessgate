@@ -1,4 +1,4 @@
-import { findNodeAtLocation, getNodeValue, type Node as JsonNode } from "jsonc-parser";
+import { findNodeAtLocation, getNodeValue } from "jsonc-parser";
 import { findTomlLocation, getJsonNodePathString, jsonNodeLocation } from "../parsers.js";
 import { sanitizeEvidence } from "../text.js";
 import type { Finding, HarnessId, SourceLocation } from "../types.js";

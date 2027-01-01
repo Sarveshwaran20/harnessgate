@@ -12,6 +12,7 @@ export {
 export { analyzeFiles, analyzeFilesAsync } from "./analyzer.js";
 export {
   HG015_BGE_MAX_SEQ_LEN,
+  generateCodeFix,
   getMlSessions,
   predictCodeFix,
   predictCommandRisk,
@@ -21,8 +22,18 @@ export {
   resolveModelsDir,
   type CodeFixPrediction,
   type CodeFixStrategy,
+  type CodeGenerationResult,
   type MlEngineSessions,
 } from "./ml/engine.js";
+export {
+  BPE_BASE_VOCAB_SIZE,
+  BPE_BOS_ID,
+  BPE_BYTE_OFFSET,
+  BPE_EOS_ID,
+  BPE_PAD_ID,
+  CodeBpeTokenizer,
+  type CodeBpeVocabJson,
+} from "./ml/bpe.js";
 export { OfflineWordPieceTokenizer, type WordPieceBatch } from "./ml/wordpiece.js";
 export {
   HG015_MAX_BYTE_LEN,

@@ -19,6 +19,12 @@ import {
   type Hg020Scaler,
 } from "./preprocess.js";
 import { OfflineWordPieceTokenizer } from "./wordpiece.js";
+import {
+  BPE_BOS_ID,
+  BPE_EOS_ID,
+  CodeBpeTokenizer,
+  type CodeBpeVocabJson,
+} from "./bpe.js";
 
 export const HG015_BGE_MAX_SEQ_LEN = 96;
 
@@ -45,6 +51,12 @@ export interface CodeFixPrediction {
   probs: number[];
 }
 
+export interface CodeGenerationResult {
+  generatedCode: string;
+  confidence: number;
+  tokenCount: number;
+}
+
 export interface MlEngineSessions {
   ort: typeof OrtNamespace;
   hg015: OrtNamespace.InferenceSession;
@@ -52,7 +64,10 @@ export interface MlEngineSessions {
   hg017: OrtNamespace.InferenceSession;
   hg018: OrtNamespace.InferenceSession;
   hg020: OrtNamespace.InferenceSession;
+  hg020GenEncoder: OrtNamespace.InferenceSession;
+  hg020GenDecoder: OrtNamespace.InferenceSession;
   tokenizer: OfflineWordPieceTokenizer;
+  bpeTokenizer: CodeBpeTokenizer;
   scaler: Hg017Scaler;
   hg018Scaler: Hg018Scaler;
   hg020Scaler: Hg020Scaler;
@@ -90,7 +105,10 @@ export function resolveModelsDir(overrideDir?: string): string {
       fs.existsSync(path.join(dir, "hg018-scaler.json")) &&
       fs.existsSync(path.join(dir, "hg020-code-fixer.onnx")) &&
       fs.existsSync(path.join(dir, "hg020-scaler.json")) &&
-      fs.existsSync(path.join(dir, "hg020-classes.json"))
+      fs.existsSync(path.join(dir, "hg020-classes.json")) &&
+      fs.existsSync(path.join(dir, "hg020-gen-encoder.onnx")) &&
+      fs.existsSync(path.join(dir, "hg020-gen-decoder.onnx")) &&
+      fs.existsSync(path.join(dir, "hg020-gen-vocab.json"))
     ) {
       return dir;
     }
@@ -141,7 +159,7 @@ export function getMlSessions(modelsDirOverride?: string): Promise<MlEngineSessi
       logSeverityLevel: 3,
     };
 
-    const [hg015, hg016, hg017, hg018, hg020] = await Promise.all([
+    const [hg015, hg016, hg017, hg018, hg020, hg020GenEncoder, hg020GenDecoder] = await Promise.all([
       ort.InferenceSession.create(
         path.join(modelsDir, "hg015-prompt-injection.onnx"),
         sessionOpts,
@@ -162,11 +180,24 @@ export function getMlSessions(modelsDirOverride?: string): Promise<MlEngineSessi
         path.join(modelsDir, "hg020-code-fixer.onnx"),
         sessionOpts,
       ),
+      ort.InferenceSession.create(
+        path.join(modelsDir, "hg020-gen-encoder.onnx"),
+        sessionOpts,
+      ),
+      ort.InferenceSession.create(
+        path.join(modelsDir, "hg020-gen-decoder.onnx"),
+        sessionOpts,
+      ),
     ]);
 
     const tokenizer = new OfflineWordPieceTokenizer(
       fs.readFileSync(path.join(modelsDir, "hg015-vocab.txt"), "utf8"),
     );
+
+    const bpeVocab = JSON.parse(
+      fs.readFileSync(path.join(modelsDir, "hg020-gen-vocab.json"), "utf8"),
+    ) as CodeBpeVocabJson;
+    const bpeTokenizer = new CodeBpeTokenizer(bpeVocab);
 
     const scaler = JSON.parse(
       fs.readFileSync(path.join(modelsDir, "hg017-scaler.json"), "utf8"),
@@ -191,7 +222,10 @@ export function getMlSessions(modelsDirOverride?: string): Promise<MlEngineSessi
       hg017,
       hg018,
       hg020,
+      hg020GenEncoder,
+      hg020GenDecoder,
       tokenizer,
+      bpeTokenizer,
       scaler,
       hg018Scaler,
       hg020Scaler,
@@ -289,4 +323,74 @@ export async function predictCodeFix(
       probs,
     };
   });
+}
+
+export async function generateCodeFix(
+  prompts: readonly string[],
+  modelsDirOverride?: string,
+): Promise<CodeGenerationResult[]> {
+  if (prompts.length === 0) return [];
+  const { ort, hg020GenEncoder, hg020GenDecoder, bpeTokenizer } =
+    await getMlSessions(modelsDirOverride);
+
+  const results: CodeGenerationResult[] = [];
+  const maxSteps = 72;
+
+  for (const prompt of prompts) {
+    const srcIds = bpeTokenizer.encode(prompt, 96, false);
+    if (srcIds.length === 0) {
+      results.push({ generatedCode: "", confidence: 0, tokenCount: 0 });
+      continue;
+    }
+
+    const srcArr = BigInt64Array.from(srcIds, (v) => BigInt(v));
+    const srcTensor = new ort.Tensor("int64", srcArr, [1, srcIds.length]);
+    const encOut = await hg020GenEncoder.run({ src_ids: srcTensor });
+    const memory = encOut.memory!;
+
+    const cur: number[] = [BPE_BOS_ID];
+    const generated: number[] = [];
+    let probSum = 0;
+
+    for (let step = 0; step < maxSteps; step++) {
+      const tgtArr = BigInt64Array.from(cur, (v) => BigInt(v));
+      const tgtTensor = new ort.Tensor("int64", tgtArr, [1, cur.length]);
+      const decOut = await hg020GenDecoder.run({
+        tgt_ids: tgtTensor,
+        src_ids: srcTensor,
+        memory,
+      });
+      const logitsTensor = decOut.logits!;
+      const logits = logitsTensor.data as Float32Array;
+      const vocabSize = logitsTensor.dims[2] ?? bpeTokenizer.vocabSize;
+      const offset = (cur.length - 1) * vocabSize;
+
+      let bestId = 0;
+      let bestLogProb = -Infinity;
+      for (let v = 0; v < vocabSize; v++) {
+        const lp = logits[offset + v]!;
+        if (lp > bestLogProb) {
+          bestLogProb = lp;
+          bestId = v;
+        }
+      }
+
+      const tokenProb = Math.min(1, Math.max(0, Math.exp(bestLogProb)));
+      probSum += tokenProb;
+      cur.push(bestId);
+      if (bestId === BPE_EOS_ID) {
+        break;
+      }
+      generated.push(bestId);
+    }
+
+    const steps = Math.max(1, cur.length - 1);
+    results.push({
+      generatedCode: bpeTokenizer.decode(generated),
+      confidence: probSum / steps,
+      tokenCount: generated.length,
+    });
+  }
+
+  return results;
 }
