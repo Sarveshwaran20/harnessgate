@@ -17,9 +17,12 @@ import {
 } from "@harnessgate/core";
 import {
   createTheme,
+  formatBytes,
   formatSeverityBadge,
+  renderBar,
   renderBoxSection,
   renderLogoBanner,
+  runWithAsciiAnimation,
   type AnsiTheme,
 } from "./ui.js";
 
@@ -382,10 +385,51 @@ function meetsSeverity(severity: Severity, threshold: Severity): boolean {
   return SEVERITY_RANK[severity] >= SEVERITY_RANK[threshold];
 }
 
+interface ScannedFileSummary {
+  relativePath: string;
+  sizeBytes: number;
+  lines: number;
+}
+
+function getRiskVerdict(
+  counts: Record<Severity, number>,
+  activeCount: number,
+  theme: AnsiTheme,
+): { label: string; hint: string } {
+  if (activeCount === 0) {
+    return {
+      label: theme.enabled ? `${theme.bgGreen} CLEAN ${theme.reset}` : "CLEAN",
+      hint: "No active security or precedence findings detected.",
+    };
+  }
+  if (counts.critical > 0) {
+    return {
+      label: theme.enabled ? `${theme.bgRed} CRITICAL RISK ${theme.reset}` : "CRITICAL RISK",
+      hint: "Fix critical execution/exfiltration findings before running AI agents or builds.",
+    };
+  }
+  if (counts.high > 0) {
+    return {
+      label: theme.enabled ? `${theme.bgOrange} HIGH RISK ${theme.reset}` : "HIGH RISK",
+      hint: "Resolve high-severity execution/secret issues before trusting this repo.",
+    };
+  }
+  if (counts.medium > 0) {
+    return {
+      label: theme.enabled ? `${theme.bgYellow} MEDIUM RISK ${theme.reset}` : "MEDIUM RISK",
+      hint: "Review medium warnings (e.g. HTML sinks, precedence conflicts, compatibility).",
+    };
+  }
+  return {
+    label: theme.enabled ? `${theme.bgBlue} LOW / INFO ${theme.reset}` : "LOW / INFO",
+    hint: "Minor informational or truncation notes found.",
+  };
+}
+
 function formatTable(
   result: ScanResult,
   displayedFindings: Finding[],
-  scannedPaths: readonly string[],
+  scannedMeta: readonly ScannedFileSummary[],
   opts: ParsedScanOptions,
   scanMode: "harness" | "project",
   autoFallback: boolean,
@@ -402,7 +446,7 @@ function formatTable(
   if (autoFallback) {
     lines.push(
       theme.enabled
-        ? `${theme.cyan}[INFO]${theme.reset} No CLAUDE.md/AGENTS.md/.mcp.json found — switched to Vibe/Project Scan (.env, package.json, CI & source code).`
+        ? `${theme.aqua}[INFO]${theme.reset} No CLAUDE.md/AGENTS.md/.mcp.json found -> switched to ${theme.bold}Vibe/Project Scan${theme.reset} (.env, package.json, HTML/JS/TS/PY, CI).`
         : "[INFO] No CLAUDE.md/AGENTS.md/.mcp.json found — switched to Vibe/Project Scan (.env, package.json, CI & source code).",
     );
     lines.push("");
@@ -427,8 +471,9 @@ function formatTable(
         supBadge && theme.enabled ? `${theme.magenta}${supBadge}${theme.reset}` : supBadge;
       const ruleRendered = theme.enabled ? `${theme.bold}${f.ruleId}${theme.reset}` : f.ruleId;
       const locRendered = theme.enabled ? `${theme.cyan}${loc}${theme.reset}` : loc;
+      const catRendered = theme.enabled ? `${theme.purple}(${f.category})${theme.reset}` : `(${f.category})`;
 
-      lines.push(`${badge} ${ruleRendered}  ${locRendered}${supRendered}`);
+      lines.push(`${badge} ${ruleRendered} ${catRendered}  ${locRendered}${supRendered}`);
       lines.push(`  ${sanitizeText(f.message)}`);
       if (f.evidence) {
         const evLabel = theme.enabled ? `${theme.dim}Evidence:${theme.reset}` : "Evidence:";
@@ -443,28 +488,84 @@ function formatTable(
   const suppressedCount = result.suppressedCount ?? result.findings.filter((f) => f.suppressed).length;
   const activeCount = totalFindings - suppressedCount;
 
-  const counts = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
+  const counts: Record<Severity, number> = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
+  const byRule = new Map<string, { count: number; maxSev: Severity; category: string }>();
+  const byFile = new Map<string, number>();
+
   for (const f of result.findings) {
     counts[f.severity]++;
+    byFile.set(f.location.file, (byFile.get(f.location.file) ?? 0) + 1);
+    const prev = byRule.get(f.ruleId);
+    if (!prev) {
+      byRule.set(f.ruleId, { count: 1, maxSev: f.severity, category: f.category });
+    } else {
+      prev.count++;
+      if (SEVERITY_RANK[f.severity] > SEVERITY_RANK[prev.maxSev]) {
+        prev.maxSev = f.severity;
+      }
+    }
   }
 
+  lines.push("");
+  if (scannedMeta.length > 0) {
+    const shownMeta = scannedMeta.slice(0, 20);
+    const nameWidth = Math.min(44, Math.max(26, ...shownMeta.map((m) => m.relativePath.length)));
+    const fileRows = shownMeta.map((m) => {
+      const fCount = byFile.get(m.relativePath) ?? 0;
+      const issueLabel =
+        fCount > 0
+          ? theme.enabled
+            ? `${theme.yellow}${fCount} issue(s)${theme.reset}`
+            : `${fCount} issue(s)`
+          : theme.enabled
+            ? `${theme.green}clean${theme.reset}`
+            : "clean";
+      return `- ${sanitizeText(m.relativePath).padEnd(nameWidth)}  ${String(m.lines).padStart(4)} lines  ${formatBytes(m.sizeBytes).padStart(8)}  [${issueLabel}]`;
+    });
+    if (scannedMeta.length > 20) {
+      fileRows.push(`... and ${scannedMeta.length - 20} more scanned file(s)`);
+    }
+    lines.push(renderBoxSection(`Scanned Files (${scannedMeta.length})`, fileRows, theme));
+    lines.push("");
+  }
+
+  if (byRule.size > 0) {
+    const maxRuleCount = Math.max(...Array.from(byRule.values()).map((r) => r.count));
+    const ruleRows = Array.from(byRule.entries())
+      .sort((a, b) => b[1].count - a[1].count || a[0].localeCompare(b[0]))
+      .map(([ruleId, info]) => {
+        const barColor =
+          info.maxSev === "critical"
+            ? theme.red
+            : info.maxSev === "high"
+              ? theme.orange
+              : info.maxSev === "medium"
+                ? theme.yellow
+                : theme.cyan;
+        const bar = renderBar(info.count, maxRuleCount, 16, barColor, theme);
+        const meta = RULE_METADATA[ruleId];
+        const shortName = meta ? meta.name : info.category;
+        return `${ruleId.padEnd(7)} ${bar} ${String(info.count).padStart(2)}x  ${shortName} (${info.category})`;
+      });
+    lines.push(renderBoxSection("Breakdown by Rule & Category", ruleRows, theme));
+    lines.push("");
+  }
+
+  const verdict = getRiskVerdict(counts, activeCount, theme);
   const modeLabel = scanMode === "project" ? "Vibe/Project + AI Configs" : "AI Harness Configs";
+  const sevBar = theme.enabled
+    ? `${theme.red}CRIT=${counts.critical}${theme.reset}  ${theme.orange}HIGH=${counts.high}${theme.reset}  ${theme.yellow}MED=${counts.medium}${theme.reset}  ${theme.cyan}LOW=${counts.low}${theme.reset}  ${theme.gray}INFO=${counts.info}${theme.reset}`
+    : `critical=${counts.critical}  high=${counts.high}  medium=${counts.medium}  low=${counts.low}  info=${counts.info}`;
+
   const summaryRows = [
-    `Target:   ${sanitizeText(opts.targetPath)} (${modeLabel}, ${opts.disableMl ? "Static only" : "Static + ONNX-ML"}) in ${elapsedMs.toFixed(1)} ms`,
-    `Severity: critical=${counts.critical}  high=${counts.high}  medium=${counts.medium}  low=${counts.low}  info=${counts.info}`,
+    `Verdict:  ${verdict.label}  -- ${verdict.hint}`,
+    `Target:   ${sanitizeText(opts.targetPath)} (${modeLabel}, ${opts.disableMl ? "Static only" : "Static + 4x ONNX-ML"})`,
+    `Timing:   ${elapsedMs.toFixed(1)} ms | Filter: min=${opts.minSeverity ?? "all"}, fail-on=${opts.failOn}`,
+    `Severity: ${sevBar}`,
     `Summary: scanned ${result.scannedFileCount} file(s), ${totalFindings} finding(s) (${activeCount} active, ${suppressedCount} suppressed), ${result.skippedFiles.length} skipped.`,
   ];
 
-  lines.push("");
-  if (scannedPaths.length > 0) {
-    const shown = scannedPaths.slice(0, 20).map((p) => `  - ${sanitizeText(p)}`);
-    if (scannedPaths.length > 20) {
-      shown.push(`  ... and ${scannedPaths.length - 20} more file(s)`);
-    }
-    lines.push(renderBoxSection(`Scanned Files (${scannedPaths.length})`, shown, theme));
-    lines.push("");
-  }
-  lines.push(renderBoxSection("Scan Summary", summaryRows, theme));
+  lines.push(renderBoxSection("Risk Verdict & Scan Summary", summaryRows, theme));
 
   if (suppressedCount > 0) {
     lines.push("Suppressed findings (kept visible for untrusted-repo review):");
@@ -739,35 +840,57 @@ export async function runCli(
   }
 
   const opts = parsed.options!;
+  const theme = createTheme(opts.noColor);
+  const shouldAnimate = interactiveTty && !opts.noBanner && opts.format === "table";
+
   const start = performance.now();
   let result: ScanResult;
-  let scannedPaths: string[] = [];
+  let scannedMeta: ScannedFileSummary[] = [];
   let scanMode: "harness" | "project" = opts.deep ? "project" : "harness";
   let autoFallback = false;
   try {
-    let collected = collectFiles(opts.targetPath, {
-      maxFileBytes: opts.maxFileBytes,
-      mode: scanMode,
-    });
-    if (!opts.deep && collected.files.length === 0) {
-      const projectCollected = collectFiles(opts.targetPath, {
+    result = await runWithAsciiAnimation(shouldAnimate, theme, async (setPhase) => {
+      setPhase("Collecting files & verifying symlink containment...");
+      let collected = collectFiles(opts.targetPath, {
         maxFileBytes: opts.maxFileBytes,
-        mode: "project",
+        mode: scanMode,
       });
-      if (projectCollected.files.length > 0 || projectCollected.skippedFiles.length > collected.skippedFiles.length) {
-        collected = projectCollected;
-        scanMode = "project";
-        autoFallback = true;
+      if (!opts.deep && collected.files.length === 0) {
+        setPhase("Switching to Vibe/Project Scan (.env, manifests & code)...");
+        const projectCollected = collectFiles(opts.targetPath, {
+          maxFileBytes: opts.maxFileBytes,
+          mode: "project",
+        });
+        if (
+          projectCollected.files.length > 0 ||
+          projectCollected.skippedFiles.length > collected.skippedFiles.length
+        ) {
+          collected = projectCollected;
+          scanMode = "project";
+          autoFallback = true;
+        }
       }
-    }
-    scannedPaths = collected.files.map((f) => f.relativePath).sort();
-    result = await analyzeFilesAsync(collected.files, {
-      maxFileBytes: opts.maxFileBytes,
-      ignoreRules: opts.ignoreRules,
-      noInlineSuppressions: opts.noInlineSuppressions,
-      disableMl: opts.disableMl,
-      skippedFiles: collected.skippedFiles,
-      scanMode,
+      scannedMeta = [...collected.files]
+        .sort((a, b) => a.relativePath.localeCompare(b.relativePath))
+        .map((f) => ({
+          relativePath: f.relativePath,
+          sizeBytes: f.sizeBytes ?? Buffer.byteLength(f.text, "utf8"),
+          lines: f.text.length === 0 ? 0 : f.text.split(/\r?\n/).length,
+        }));
+
+      setPhase(
+        opts.disableMl
+          ? "Evaluating static security rules (HG-001..014, HG-019)..."
+          : "Running static rules + 4 ONNX neural models (HG-001..019)...",
+      );
+      return analyzeFilesAsync(collected.files, {
+        maxFileBytes: opts.maxFileBytes,
+        ignoreRules: opts.ignoreRules,
+        noInlineSuppressions: opts.noInlineSuppressions,
+        disableMl: opts.disableMl,
+        skippedFiles: collected.skippedFiles,
+        scanMode,
+      });
     });
   } catch (err) {
     const message =
@@ -789,7 +912,6 @@ export async function runCli(
       }
       : result;
 
-  const theme = createTheme(opts.noColor);
   switch (opts.format) {
     case "json":
       io.stdout(JSON.stringify(displayResult, null, 2));
@@ -802,7 +924,7 @@ export async function runCli(
         formatTable(
           result,
           displayedFindings,
-          scannedPaths,
+          scannedMeta,
           opts,
           scanMode,
           autoFallback,

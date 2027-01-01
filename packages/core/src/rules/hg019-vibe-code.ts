@@ -145,7 +145,7 @@ function isGeneralCodeOrEnvFile(rel: string): boolean {
     base === ".env" ||
     base.startsWith(".env.") ||
     base === "package.json" ||
-    /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|py|sh|bash|zsh|ps1|ya?ml)$/i.test(base)
+    /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|html?|vue|svelte|astro|py|sh|bash|zsh|ps1|ya?ml)$/i.test(base)
   );
 }
 

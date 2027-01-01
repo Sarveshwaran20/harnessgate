@@ -16,9 +16,12 @@ export {
 } from "./cli.js";
 export {
   createTheme,
+  formatBytes,
   formatSeverityBadge,
+  renderBar,
   renderBoxSection,
   renderLogoBanner,
+  runWithAsciiAnimation,
   type AnsiTheme,
 } from "./ui.js";
 

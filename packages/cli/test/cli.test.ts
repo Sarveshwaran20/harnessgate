@@ -145,15 +145,15 @@ describe("harnessgate CLI", () => {
   it("renders ASCII logo banner by default and honors --no-banner, --no-color, and doctor command", async () => {
     const withBanner = await captureCli(["--help"]);
     expect(withBanner.code).toBe(0);
-    expect(withBanner.stdout).toContain("HarnessGate CLI v0.1.0");
+    expect(withBanner.stdout).toContain("Offline Agent & Vibe-Code Security");
     expect(withBanner.stdout).toContain("harnessgate doctor");
 
     const noBanner = await captureCli(["scan", path.join(FIXTURES_DIR, "benign-monorepo"), "--no-banner", "--no-color"]);
     expect(noBanner.code).toBe(0);
-    expect(noBanner.stdout).not.toContain("HarnessGate CLI v0.1.0");
+    expect(noBanner.stdout).not.toContain("Offline Agent & Vibe-Code Security");
     expect(noBanner.stdout).toContain("Scanned Files (8)");
     expect(noBanner.stdout).toContain("CLAUDE.md");
-    expect(noBanner.stdout).toContain("+-- Scan Summary");
+    expect(noBanner.stdout).toContain("Risk Verdict & Scan Summary");
     expect(noBanner.stdout).not.toContain("\x1b[");
 
     const docTable = await captureCli(["doctor", "--no-color"]);
