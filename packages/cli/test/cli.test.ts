@@ -151,6 +151,8 @@ describe("harnessgate CLI", () => {
     const noBanner = await captureCli(["scan", path.join(FIXTURES_DIR, "benign-monorepo"), "--no-banner", "--no-color"]);
     expect(noBanner.code).toBe(0);
     expect(noBanner.stdout).not.toContain("HarnessGate CLI v0.1.0");
+    expect(noBanner.stdout).toContain("Scanned Config Files (8)");
+    expect(noBanner.stdout).toContain("CLAUDE.md");
     expect(noBanner.stdout).toContain("+-- Scan Summary");
     expect(noBanner.stdout).not.toContain("\x1b[");
 
@@ -165,6 +167,23 @@ describe("harnessgate CLI", () => {
     const parsed = JSON.parse(docJson.stdout) as { onnxReady: boolean; ruleCount: number };
     expect(parsed.onnxReady).toBe(true);
     expect(parsed.ruleCount).toBe(18);
+  });
+
+  it("supports interactive wizard prompting which repo to scan", async () => {
+    const answers = ["1", path.join(FIXTURES_DIR, "benign-monorepo"), "y"];
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const code = await runCli([], {
+      stdout: (s) => stdout.push(s),
+      stderr: (s) => stderr.push(s),
+      isInteractiveTty: true,
+      prompt: async () => answers.shift() ?? "",
+    });
+    expect(code).toBe(0);
+    const joined = stdout.join("\n");
+    expect(joined).toContain("Interactive Menu");
+    expect(joined).toContain("Scanned Config Files (8)");
+    expect(joined).toContain("Summary: scanned 8 file(s)");
   });
 
   it("runs compiled bin entrypoint with real process exit codes 0, 1, 2", () => {

@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import * as readline from "node:readline/promises";
 import {
   CollectorError,
   DEFAULT_MAX_FILE_BYTES,
@@ -30,6 +31,8 @@ export type FailOnThreshold = Severity | "none";
 export interface CliIo {
   stdout: (text: string) => void;
   stderr: (text: string) => void;
+  prompt?: (question: string) => Promise<string>;
+  isInteractiveTty?: boolean;
 }
 
 export interface ParsedScanOptions {
@@ -86,6 +89,8 @@ export function getHelpText(noColor = false, noBanner = false): string {
   parts.push(
     [
       "Usage:",
+      "  harnessgate                             Launch interactive CLI menu (in terminal)",
+      "  harnessgate interactive                 Launch interactive CLI menu",
       "  harnessgate scan [path] [options]       Scan repository AI agent configs",
       "  harnessgate rules [options]             Inspect all static & ONNX-ML rules",
       "  harnessgate doctor [options]            Verify runtime, ONNX models & status",
@@ -126,7 +131,7 @@ function takeFlagValue(argv: string[], idx: number, flag: string): { value: stri
 }
 
 export function parseCliArgs(argv: string[]): {
-  action: "help" | "version" | "scan" | "rules" | "doctor";
+  action: "help" | "version" | "scan" | "rules" | "doctor" | "interactive";
   noColor?: boolean;
   noBanner?: boolean;
   options?: ParsedScanOptions;
@@ -134,7 +139,7 @@ export function parseCliArgs(argv: string[]): {
   doctorOptions?: ParsedDoctorOptions;
 } {
   if (argv.length === 0) {
-    throw new CliUsageError('Missing command. Run `harnessgate scan [path]` or `--help`.');
+    throw new CliUsageError('Missing command. Run `harnessgate scan [path]`, `harnessgate interactive`, or `--help`.');
   }
 
   const globalNoColor = argv.includes("--no-color");
@@ -148,6 +153,9 @@ export function parseCliArgs(argv: string[]): {
   }
 
   const command = argv[0];
+  if (command === "interactive" || command === "ui") {
+    return { action: "interactive", noColor: globalNoColor, noBanner: globalNoBanner };
+  }
   if (command === "rules") {
     let format: "table" | "json" = "table";
     let ruleId: string | undefined;
@@ -365,6 +373,7 @@ function meetsSeverity(severity: Severity, threshold: Severity): boolean {
 function formatTable(
   result: ScanResult,
   displayedFindings: Finding[],
+  scannedPaths: readonly string[],
   opts: ParsedScanOptions,
   elapsedMs: number,
   theme: AnsiTheme,
@@ -423,6 +432,14 @@ function formatTable(
   ];
 
   lines.push("");
+  if (scannedPaths.length > 0) {
+    const shown = scannedPaths.slice(0, 20).map((p) => `  - ${sanitizeText(p)}`);
+    if (scannedPaths.length > 20) {
+      shown.push(`  ... and ${scannedPaths.length - 20} more config file(s)`);
+    }
+    lines.push(renderBoxSection(`Scanned Config Files (${scannedPaths.length})`, shown, theme));
+    lines.push("");
+  }
   lines.push(renderBoxSection("Scan Summary", summaryRows, theme));
 
   if (suppressedCount > 0) {
@@ -533,6 +550,83 @@ async function runDoctor(opts: ParsedDoctorOptions, io: CliIo): Promise<number> 
   return onnxReady ? 0 : 2;
 }
 
+async function defaultPrompt(question: string): Promise<string> {
+  const rl = readline.createInterface({
+    input: process.stdin,
+    output: process.stdout,
+  });
+  try {
+    return await rl.question(question);
+  } finally {
+    rl.close();
+  }
+}
+
+async function runInteractiveWizard(
+  io: CliIo,
+  noBanner = false,
+  noColor = false,
+): Promise<number> {
+  const theme = createTheme(noColor);
+  const ask = io.prompt ?? defaultPrompt;
+
+  if (!noBanner) {
+    io.stdout(renderLogoBanner(CLI_VERSION, theme));
+    io.stdout("");
+  }
+
+  io.stdout(
+    renderBoxSection(
+      "Interactive Menu",
+      [
+        "1) Scan a folder or repository",
+        "2) Run demo scan on vulnerable sample (fixtures/trojan-unicode-shadow)",
+        "3) Run demo scan on clean sample (fixtures/benign-monorepo)",
+        "4) Show all 18 security rules (static + ONNX-ML)",
+        "5) Run HarnessGate doctor (check ONNX models & runtime)",
+        "6) Exit",
+      ],
+      theme,
+    ),
+  );
+
+  const choice = (await ask("Choose an option [1-6] (default 1): ")).trim() || "1";
+  const flagArgs = [...(noColor ? ["--no-color"] : []), "--no-banner"];
+
+  switch (choice) {
+    case "1": {
+      const target = (await ask("Enter repository/folder path to scan [.]: ")).trim() || ".";
+      const mlAnswer = (await ask("Enable offline ONNX ML models HG-015..HG-018? [Y/n]: "))
+        .trim()
+        .toLowerCase();
+      const extraFlags = mlAnswer === "n" || mlAnswer === "no" ? ["--no-ml"] : [];
+      return runCli(
+        ["scan", target, "--fail-on", "none", ...extraFlags, ...flagArgs],
+        io,
+      );
+    }
+    case "2":
+      return runCli(
+        ["scan", "fixtures/trojan-unicode-shadow", "--fail-on", "none", ...flagArgs],
+        io,
+      );
+    case "3":
+      return runCli(
+        ["scan", "fixtures/benign-monorepo", "--fail-on", "none", ...flagArgs],
+        io,
+      );
+    case "4":
+      return runCli(["rules", ...flagArgs], io);
+    case "5":
+      return runCli(["doctor", ...flagArgs], io);
+    case "6":
+      return 0;
+    default:
+      io.stderr(`Unknown option "${sanitizeText(choice)}". Expected 1-6.`);
+      return 2;
+  }
+}
+
 export async function runCli(
   argv: string[],
   io: CliIo = {
@@ -540,6 +634,12 @@ export async function runCli(
     stderr: (t) => process.stderr.write(`${t}\n`),
   },
 ): Promise<number> {
+  const interactiveTty =
+    io.isInteractiveTty ?? (Boolean(process.stdin?.isTTY) && Boolean(process.stdout?.isTTY));
+  if (argv.length === 0 && interactiveTty) {
+    return runInteractiveWizard(io);
+  }
+
   let parsed: ReturnType<typeof parseCliArgs>;
   try {
     parsed = parseCliArgs(argv);
@@ -547,6 +647,10 @@ export async function runCli(
     const message = err instanceof Error ? err.message : String(err);
     io.stderr(`Error: ${sanitizeText(message)}`);
     return 2;
+  }
+
+  if (parsed.action === "interactive") {
+    return runInteractiveWizard(io, Boolean(parsed.noBanner), Boolean(parsed.noColor));
   }
 
   if (parsed.action === "help") {
@@ -612,8 +716,10 @@ export async function runCli(
   const opts = parsed.options!;
   const start = performance.now();
   let result: ScanResult;
+  let scannedPaths: string[] = [];
   try {
     const collected = collectFiles(opts.targetPath, { maxFileBytes: opts.maxFileBytes });
+    scannedPaths = collected.files.map((f) => f.relativePath).sort();
     result = await analyzeFilesAsync(collected.files, {
       maxFileBytes: opts.maxFileBytes,
       ignoreRules: opts.ignoreRules,
@@ -650,7 +756,7 @@ export async function runCli(
       io.stdout(JSON.stringify(toSarif(displayResult), null, 2));
       break;
     case "table":
-      io.stdout(formatTable(result, displayedFindings, opts, elapsedMs, theme));
+      io.stdout(formatTable(result, displayedFindings, scannedPaths, opts, elapsedMs, theme));
       break;
   }
 

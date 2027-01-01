@@ -44,6 +44,8 @@
 ## CLI Usage
 
 ```bash
+harnessgate                             # Interactive CLI wizard (in terminal)
+harnessgate interactive                 # Explicit interactive CLI wizard
 harnessgate scan [path] [options]
 harnessgate rules [--format table|json] [--id <RULE_ID>]
 harnessgate doctor [--format table|json]
@@ -100,11 +102,11 @@ jobs:
 ## Quick Start (1–2 Commands)
 
 ```bash
-# 1. Typecheck, build, test, run doctor, inspect rules, and smoke-scan benign-monorepo
-pnpm all
+# 1. Start the interactive CLI prompt (asks which repo/folder to scan)
+pnpm start
 
-# 2. Scan any repository or fixture
-pnpm harnessgate scan fixtures/trojan-unicode-shadow --fail-on none
+# 2. Or build, test, run doctor, list rules, and smoke-scan in one command
+pnpm all
 ```
 
 Optional global install so `harnessgate` runs directly from anywhere:
