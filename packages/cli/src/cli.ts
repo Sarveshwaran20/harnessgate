@@ -603,10 +603,10 @@ async function runInteractiveWizard(
     renderBoxSection(
       "Interactive Menu",
       [
-        "1) Scan a folder or repository",
-        "2) Run demo scan on vulnerable sample (fixtures/trojan-unicode-shadow)",
-        "3) Run demo scan on clean sample (fixtures/benign-monorepo)",
-        "4) Show all 18 security rules (static + ONNX-ML)",
+        "1) Scan any folder or repository (--deep)",
+        "2) Scan built-in vulnerable test fixture (fixtures/trojan-unicode-shadow)",
+        "3) Scan built-in clean test fixture (fixtures/benign-monorepo)",
+        "4) Show all 19 security rules (static + ONNX-ML)",
         "5) Run HarnessGate doctor (check ONNX models & runtime)",
         "6) Exit",
       ],
@@ -784,9 +784,9 @@ export async function runCli(
   const displayResult: ScanResult =
     opts.minSeverity !== undefined
       ? {
-          ...result,
-          findings: displayedFindings,
-        }
+        ...result,
+        findings: displayedFindings,
+      }
       : result;
 
   const theme = createTheme(opts.noColor);
