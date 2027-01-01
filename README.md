@@ -88,11 +88,22 @@ jobs:
           sarif_file: harnessgate.sarif
 ```
 
+## Quick Start (1–2 Commands)
+
+```bash
+# 1. Typecheck, build all packages, run all tests, and run CLI smoke checks
+pnpm all
+
+# 2. Scan any repo or fixture, or launch the VS Code extension live
+pnpm harnessgate scan fixtures/trojan-unicode-shadow
+pnpm ext:dev
+```
+
+Other shortcuts: `pnpm verify` (typecheck + build + tests), `pnpm ext:package` (build `.vsix`), and `pnpm ml:train` (re-train all 4 ML/DL phases).
+
 ## Development
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm typecheck
-pnpm build
-pnpm test
+pnpm verify
 ```
