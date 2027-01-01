@@ -1,15 +1,26 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
 import {
   CollectorError,
   DEFAULT_MAX_FILE_BYTES,
   RULE_METADATA,
   analyzeFilesAsync,
   collectFiles,
+  getMlSessions,
+  resolveModelsDir,
   sanitizeText,
   toSarif,
   type Finding,
   type ScanResult,
   type Severity,
 } from "@harnessgate/core";
+import {
+  createTheme,
+  formatSeverityBadge,
+  renderBoxSection,
+  renderLogoBanner,
+  type AnsiTheme,
+} from "./ui.js";
 
 export const CLI_VERSION = "0.1.0";
 
@@ -30,11 +41,21 @@ export interface ParsedScanOptions {
   maxFileBytes: number;
   noInlineSuppressions: boolean;
   disableMl: boolean;
+  noBanner: boolean;
+  noColor: boolean;
 }
 
 export interface ParsedRulesOptions {
   format: "table" | "json";
   ruleId?: string;
+  noBanner: boolean;
+  noColor: boolean;
+}
+
+export interface ParsedDoctorOptions {
+  format: "table" | "json";
+  noBanner: boolean;
+  noColor: boolean;
 }
 
 const SEVERITY_RANK: Record<Severity, number> = {
@@ -55,30 +76,40 @@ export class CliUsageError extends Error {
   }
 }
 
-export function getHelpText(): string {
-  return [
-    "HarnessGate v0.1.0 — Offline static scanner for AI coding-agent config files",
-    "",
-    "Usage:",
-    "  harnessgate scan [path] [options]",
-    "  harnessgate rules [--format table|json] [--id <RULE_ID>]",
-    "",
-    "Scan Options:",
-    "  --format <table|json|sarif>       Output format (default: table)",
-    "  --min-severity <level>            Display filter: info|low|medium|high|critical",
-    "  --fail-on <level|none>            CI failure threshold (default: high)",
-    "  --ignore-rule <ID>                Ignore rule ID (repeatable, e.g. HG-014)",
-    "  --max-file-bytes <n>              Max file size in bytes (default: 2097152)",
-    "  --no-inline-suppressions          Ignore harnessgate-disable-next-line comments",
-    "  --no-ml                           Disable offline ONNX ML rules (HG-015..HG-018)",
-    "  -h, --help                        Show help",
-    "  -v, --version                     Show version",
-    "",
-    "Exit codes:",
-    "  0  Clean (threshold not met)",
-    "  1  Threshold met (--fail-on)",
-    "  2  Invalid flag, unreadable path, or fatal error",
-  ].join("\n");
+export function getHelpText(noColor = false, noBanner = false): string {
+  const theme = createTheme(noColor);
+  const parts: string[] = [];
+  if (!noBanner) {
+    parts.push(renderLogoBanner(CLI_VERSION, theme));
+    parts.push("");
+  }
+  parts.push(
+    [
+      "Usage:",
+      "  harnessgate scan [path] [options]       Scan repository AI agent configs",
+      "  harnessgate rules [options]             Inspect all static & ONNX-ML rules",
+      "  harnessgate doctor [options]            Verify runtime, ONNX models & status",
+      "",
+      "Scan Options:",
+      "  --format <table|json|sarif>             Output format (default: table)",
+      "  --min-severity <level>                  Display filter: info|low|medium|high|critical",
+      "  --fail-on <level|none>                  CI failure threshold (default: high)",
+      "  --ignore-rule <ID>                      Ignore rule ID (repeatable, e.g. HG-014)",
+      "  --max-file-bytes <n>                    Max file size in bytes (default: 2097152)",
+      "  --no-inline-suppressions                Ignore harnessgate-disable-next-line comments",
+      "  --no-ml                                 Disable offline ONNX ML rules (HG-015..HG-018)",
+      "  --no-banner                             Suppress ASCII logo banner",
+      "  --no-color                              Disable ANSI colors",
+      "  -h, --help                              Show help",
+      "  -v, --version                           Show version",
+      "",
+      "Exit codes:",
+      "  0  Clean (threshold not met)",
+      "  1  Threshold met (--fail-on)",
+      "  2  Invalid flag, unreadable path, or fatal error",
+    ].join("\n"),
+  );
+  return parts.join("\n");
 }
 
 function takeFlagValue(argv: string[], idx: number, flag: string): { value: string; nextIdx: number } {
@@ -95,16 +126,22 @@ function takeFlagValue(argv: string[], idx: number, flag: string): { value: stri
 }
 
 export function parseCliArgs(argv: string[]): {
-  action: "help" | "version" | "scan" | "rules";
+  action: "help" | "version" | "scan" | "rules" | "doctor";
+  noColor?: boolean;
+  noBanner?: boolean;
   options?: ParsedScanOptions;
   rulesOptions?: ParsedRulesOptions;
+  doctorOptions?: ParsedDoctorOptions;
 } {
   if (argv.length === 0) {
     throw new CliUsageError('Missing command. Run `harnessgate scan [path]` or `--help`.');
   }
 
+  const globalNoColor = argv.includes("--no-color");
+  const globalNoBanner = argv.includes("--no-banner");
+
   if (argv.includes("--help") || argv.includes("-h")) {
-    return { action: "help" };
+    return { action: "help", noColor: globalNoColor, noBanner: globalNoBanner };
   }
   if (argv.includes("--version") || argv.includes("-v")) {
     return { action: "version" };
@@ -114,6 +151,8 @@ export function parseCliArgs(argv: string[]): {
   if (command === "rules") {
     let format: "table" | "json" = "table";
     let ruleId: string | undefined;
+    let noBanner = false;
+    let noColor = false;
     for (let i = 1; i < argv.length; i++) {
       const arg = argv[i]!;
       if (!arg.startsWith("-")) {
@@ -143,15 +182,55 @@ export function parseCliArgs(argv: string[]): {
           ruleId = value.trim().toUpperCase();
           break;
         }
+        case "--no-banner":
+          if (arg.includes("=")) throw new CliUsageError("--no-banner does not take a value.");
+          noBanner = true;
+          break;
+        case "--no-color":
+          if (arg.includes("=")) throw new CliUsageError("--no-color does not take a value.");
+          noColor = true;
+          break;
         default:
           throw new CliUsageError(`Unknown flag "${flagName}".`);
       }
     }
-    return { action: "rules", rulesOptions: { format, ruleId } };
+    return { action: "rules", rulesOptions: { format, ruleId, noBanner, noColor } };
+  }
+
+  if (command === "doctor") {
+    let format: "table" | "json" = "table";
+    let noBanner = false;
+    let noColor = false;
+    for (let i = 1; i < argv.length; i++) {
+      const arg = argv[i]!;
+      const flagName = arg.includes("=") ? arg.slice(0, arg.indexOf("=")) : arg;
+      switch (flagName) {
+        case "--format": {
+          const { value, nextIdx } = takeFlagValue(argv, i, "--format");
+          i = nextIdx;
+          if (value !== "table" && value !== "json") {
+            throw new CliUsageError(`Invalid --format "${value}" for doctor. Expected table or json.`);
+          }
+          format = value;
+          break;
+        }
+        case "--no-banner":
+          if (arg.includes("=")) throw new CliUsageError("--no-banner does not take a value.");
+          noBanner = true;
+          break;
+        case "--no-color":
+          if (arg.includes("=")) throw new CliUsageError("--no-color does not take a value.");
+          noColor = true;
+          break;
+        default:
+          throw new CliUsageError(`Unknown flag "${flagName}".`);
+      }
+    }
+    return { action: "doctor", doctorOptions: { format, noBanner, noColor } };
   }
 
   if (command !== "scan") {
-    throw new CliUsageError(`Unknown command "${command}". Expected "scan" or "rules".`);
+    throw new CliUsageError(`Unknown command "${command}". Expected "scan", "rules", or "doctor".`);
   }
 
   let targetPath: string | undefined;
@@ -162,6 +241,8 @@ export function parseCliArgs(argv: string[]): {
   let maxFileBytes = DEFAULT_MAX_FILE_BYTES;
   let noInlineSuppressions = false;
   let disableMl = false;
+  let noBanner = false;
+  let noColor = false;
 
   for (let i = 1; i < argv.length; i++) {
     const arg = argv[i]!;
@@ -227,21 +308,33 @@ export function parseCliArgs(argv: string[]): {
         break;
       }
 
-      case "--no-inline-suppressions": {
+      case "--no-inline-suppressions":
         if (arg.includes("=")) {
           throw new CliUsageError("--no-inline-suppressions does not take a value.");
         }
         noInlineSuppressions = true;
         break;
-      }
 
-      case "--no-ml": {
+      case "--no-ml":
         if (arg.includes("=")) {
           throw new CliUsageError("--no-ml does not take a value.");
         }
         disableMl = true;
         break;
-      }
+
+      case "--no-banner":
+        if (arg.includes("=")) {
+          throw new CliUsageError("--no-banner does not take a value.");
+        }
+        noBanner = true;
+        break;
+
+      case "--no-color":
+        if (arg.includes("=")) {
+          throw new CliUsageError("--no-color does not take a value.");
+        }
+        noColor = true;
+        break;
 
       default:
         throw new CliUsageError(`Unknown flag "${flagName}".`);
@@ -259,6 +352,8 @@ export function parseCliArgs(argv: string[]): {
       maxFileBytes,
       noInlineSuppressions,
       disableMl,
+      noBanner,
+      noColor,
     },
   };
 }
@@ -267,14 +362,28 @@ function meetsSeverity(severity: Severity, threshold: Severity): boolean {
   return SEVERITY_RANK[severity] >= SEVERITY_RANK[threshold];
 }
 
-function formatTable(result: ScanResult, displayedFindings: Finding[]): string {
+function formatTable(
+  result: ScanResult,
+  displayedFindings: Finding[],
+  opts: ParsedScanOptions,
+  elapsedMs: number,
+  theme: AnsiTheme,
+): string {
   const lines: string[] = [];
 
+  if (!opts.noBanner) {
+    lines.push(renderLogoBanner(CLI_VERSION, theme));
+    lines.push("");
+  }
+
   if (displayedFindings.length === 0) {
-    lines.push("No findings matched the display filter.");
+    const cleanMsg = theme.enabled
+      ? `${theme.green}${theme.bold}[OK]${theme.reset} No findings matched the display filter.`
+      : "[OK] No findings matched the display filter.";
+    lines.push(cleanMsg);
   } else {
     for (const f of displayedFindings) {
-      const sev = f.severity.toUpperCase().padEnd(8);
+      const badge = formatSeverityBadge(f.severity, theme);
       const loc = `${f.location.file}:${f.location.line}:${f.location.column}`;
       const supBadge =
         f.suppressed && f.suppression
@@ -282,22 +391,39 @@ function formatTable(result: ScanResult, displayedFindings: Finding[]): string {
           : f.suppressed
             ? " [SUPPRESSED]"
             : "";
-      lines.push(`${sev} ${f.ruleId}  ${loc}${supBadge}`);
+      const supRendered =
+        supBadge && theme.enabled ? `${theme.magenta}${supBadge}${theme.reset}` : supBadge;
+      const ruleRendered = theme.enabled ? `${theme.bold}${f.ruleId}${theme.reset}` : f.ruleId;
+      const locRendered = theme.enabled ? `${theme.cyan}${loc}${theme.reset}` : loc;
+
+      lines.push(`${badge} ${ruleRendered}  ${locRendered}${supRendered}`);
       lines.push(`  ${sanitizeText(f.message)}`);
       if (f.evidence) {
-        lines.push(`  Evidence: ${sanitizeText(f.evidence)}`);
+        const evLabel = theme.enabled ? `${theme.dim}Evidence:${theme.reset}` : "Evidence:";
+        lines.push(`  ${evLabel} ${sanitizeText(f.evidence)}`);
       }
-      lines.push(`  Fix:      ${sanitizeText(f.remediation)}`);
+      const fixLabel = theme.enabled ? `${theme.green}Fix:${theme.reset}     ` : "Fix:     ";
+      lines.push(`  ${fixLabel} ${sanitizeText(f.remediation)}`);
     }
   }
 
   const totalFindings = result.findings.length;
   const suppressedCount = result.suppressedCount ?? result.findings.filter((f) => f.suppressed).length;
   const activeCount = totalFindings - suppressedCount;
-  lines.push("");
-  lines.push(
+
+  const counts = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
+  for (const f of result.findings) {
+    counts[f.severity]++;
+  }
+
+  const summaryRows = [
+    `Target:   ${sanitizeText(opts.targetPath)} (${opts.disableMl ? "Static rules only" : "Static + ONNX-ML"}) in ${elapsedMs.toFixed(1)} ms`,
+    `Severity: critical=${counts.critical}  high=${counts.high}  medium=${counts.medium}  low=${counts.low}  info=${counts.info}`,
     `Summary: scanned ${result.scannedFileCount} file(s), ${totalFindings} finding(s) (${activeCount} active, ${suppressedCount} suppressed), ${result.skippedFiles.length} skipped.`,
-  );
+  ];
+
+  lines.push("");
+  lines.push(renderBoxSection("Scan Summary", summaryRows, theme));
 
   if (suppressedCount > 0) {
     lines.push("Suppressed findings (kept visible for untrusted-repo review):");
@@ -319,6 +445,94 @@ function formatTable(result: ScanResult, displayedFindings: Finding[]): string {
   return lines.join("\n");
 }
 
+async function runDoctor(opts: ParsedDoctorOptions, io: CliIo): Promise<number> {
+  const theme = createTheme(opts.noColor);
+  const modelsDir = resolveModelsDir();
+  const artifactNames = [
+    "hg015-prompt-injection.onnx",
+    "hg015-vocab.txt",
+    "hg016-command-risk.onnx",
+    "hg017-secret-obfuscation.onnx",
+    "hg017-scaler.json",
+    "hg018-permission-escalation.onnx",
+    "hg018-scaler.json",
+  ];
+
+  const artifacts = artifactNames.map((name) => {
+    const full = path.join(modelsDir, name);
+    const stat = fs.existsSync(full) ? fs.statSync(full) : undefined;
+    return {
+      name,
+      exists: Boolean(stat),
+      sizeBytes: stat ? stat.size : 0,
+    };
+  });
+
+  let onnxReady = false;
+  let loadMs = 0;
+  let onnxError: string | undefined;
+  const t0 = performance.now();
+  try {
+    await getMlSessions(modelsDir);
+    onnxReady = true;
+    loadMs = performance.now() - t0;
+  } catch (err) {
+    onnxError = err instanceof Error ? err.message : String(err);
+  }
+
+  const ruleCount = Object.keys(RULE_METADATA).length;
+  const payload = {
+    cliVersion: CLI_VERSION,
+    nodeVersion: process.version,
+    platform: process.platform,
+    arch: process.arch,
+    ruleCount,
+    modelsDir,
+    onnxReady,
+    onnxLoadMs: Number(loadMs.toFixed(1)),
+    onnxError,
+    artifacts,
+  };
+
+  if (opts.format === "json") {
+    io.stdout(JSON.stringify(payload, null, 2));
+    return onnxReady ? 0 : 2;
+  }
+
+  const out: string[] = [];
+  if (!opts.noBanner) {
+    out.push(renderLogoBanner(CLI_VERSION, theme));
+    out.push("");
+  }
+
+  const statusTag = onnxReady
+    ? theme.enabled
+      ? `${theme.green}${theme.bold}READY${theme.reset}`
+      : "READY"
+    : theme.enabled
+      ? `${theme.red}${theme.bold}ERROR${theme.reset}`
+      : "ERROR";
+
+  const envRows = [
+    `Node Runtime: ${process.version} (${process.platform}/${process.arch})`,
+    `Rule Engine:  ${ruleCount} rules (HG-001..HG-014 static, HG-015..HG-018 ONNX-ML)`,
+    `ONNX Runtime: ${statusTag}${onnxReady ? ` (4 sessions loaded in ${loadMs.toFixed(1)} ms)` : ` (${onnxError ?? "unavailable"})`}`,
+    `Models Dir:   ${modelsDir}`,
+  ];
+  out.push(renderBoxSection("HarnessGate Doctor", envRows, theme));
+  out.push("");
+
+  const modelRows = artifacts.map((a) => {
+    const kb = (a.sizeBytes / 1024).toFixed(1);
+    const mark = a.exists ? "[OK]" : "[MISSING]";
+    return `${mark} ${a.name.padEnd(36)} ${kb.padStart(10)} KB`;
+  });
+  out.push(renderBoxSection("Offline ML Artifacts", modelRows, theme));
+
+  io.stdout(out.join("\n"));
+  return onnxReady ? 0 : 2;
+}
+
 export async function runCli(
   argv: string[],
   io: CliIo = {
@@ -336,13 +550,17 @@ export async function runCli(
   }
 
   if (parsed.action === "help") {
-    io.stdout(getHelpText());
+    io.stdout(getHelpText(Boolean(parsed.noColor), Boolean(parsed.noBanner)));
     return 0;
   }
 
   if (parsed.action === "version") {
     io.stdout(CLI_VERSION);
     return 0;
+  }
+
+  if (parsed.action === "doctor") {
+    return runDoctor(parsed.doctorOptions!, io);
   }
 
   if (parsed.action === "rules") {
@@ -364,23 +582,35 @@ export async function runCli(
       return 0;
     }
 
-    const lines: string[] = [
-      `HarnessGate Rules Catalog (${enriched.length} rule${enriched.length === 1 ? "" : "s"})`,
-      "",
-    ];
+    const theme = createTheme(rOpts.noColor);
+    const lines: string[] = [];
+    if (!rOpts.noBanner) {
+      lines.push(renderLogoBanner(CLI_VERSION, theme));
+      lines.push("");
+    }
+    const rows: string[] = [];
     for (const r of enriched) {
       const badge = r.engine === "onnx-ml" ? "[ONNX-ML]" : "[STATIC] ";
-      lines.push(`${r.id}  ${badge}  ${r.defaultLevel.toUpperCase().padEnd(7)}  ${r.name}`);
-      lines.push(`        ${r.shortDescription}`);
+      const idStr = theme.enabled ? `${theme.bold}${r.id}${theme.reset}` : r.id;
+      rows.push(`${idStr}  ${badge}  ${r.defaultLevel.toUpperCase().padEnd(7)}  ${r.name}`);
+      rows.push(`        ${r.shortDescription}`);
       if (rOpts.ruleId) {
-        lines.push(`        Details: ${r.fullDescription}`);
+        rows.push(`        Details: ${r.fullDescription}`);
       }
     }
+    lines.push(
+      renderBoxSection(
+        `HarnessGate Rules Catalog (${enriched.length} rule${enriched.length === 1 ? "" : "s"})`,
+        rows,
+        theme,
+      ),
+    );
     io.stdout(lines.join("\n"));
     return 0;
   }
 
   const opts = parsed.options!;
+  const start = performance.now();
   let result: ScanResult;
   try {
     const collected = collectFiles(opts.targetPath, { maxFileBytes: opts.maxFileBytes });
@@ -397,6 +627,7 @@ export async function runCli(
     io.stderr(`Fatal error: ${sanitizeText(message)}`);
     return 2;
   }
+  const elapsedMs = performance.now() - start;
 
   const displayedFindings = opts.minSeverity
     ? result.findings.filter((f) => meetsSeverity(f.severity, opts.minSeverity!))
@@ -410,6 +641,7 @@ export async function runCli(
         }
       : result;
 
+  const theme = createTheme(opts.noColor);
   switch (opts.format) {
     case "json":
       io.stdout(JSON.stringify(displayResult, null, 2));
@@ -418,7 +650,7 @@ export async function runCli(
       io.stdout(JSON.stringify(toSarif(displayResult), null, 2));
       break;
     case "table":
-      io.stdout(formatTable(result, displayedFindings));
+      io.stdout(formatTable(result, displayedFindings, opts, elapsedMs, theme));
       break;
   }
 

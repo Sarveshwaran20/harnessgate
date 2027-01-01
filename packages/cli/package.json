@@ -1,7 +1,24 @@
 {
   "name": "@harnessgate/cli",
   "version": "0.1.0",
-  "description": "CLI for HarnessGate offline static scanner for AI coding-agent config files",
+  "description": "CLI tool for HarnessGate offline static + ONNX ML security scanner for AI coding-agent config files",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Sarveshwaran20/harnessgate.git"
+  },
+  "homepage": "https://github.com/Sarveshwaran20/harnessgate#readme",
+  "keywords": [
+    "security",
+    "cli",
+    "static-analysis",
+    "onnx",
+    "mcp",
+    "claude-code",
+    "codex",
+    "cursor",
+    "copilot",
+    "sarif"
+  ],
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

@@ -142,6 +142,31 @@ describe("harnessgate CLI", () => {
     expect(unknown.code).toBe(2);
   });
 
+  it("renders ASCII logo banner by default and honors --no-banner, --no-color, and doctor command", async () => {
+    const withBanner = await captureCli(["--help"]);
+    expect(withBanner.code).toBe(0);
+    expect(withBanner.stdout).toContain("HarnessGate CLI v0.1.0");
+    expect(withBanner.stdout).toContain("harnessgate doctor");
+
+    const noBanner = await captureCli(["scan", path.join(FIXTURES_DIR, "benign-monorepo"), "--no-banner", "--no-color"]);
+    expect(noBanner.code).toBe(0);
+    expect(noBanner.stdout).not.toContain("HarnessGate CLI v0.1.0");
+    expect(noBanner.stdout).toContain("+-- Scan Summary");
+    expect(noBanner.stdout).not.toContain("\x1b[");
+
+    const docTable = await captureCli(["doctor", "--no-color"]);
+    expect(docTable.code).toBe(0);
+    expect(docTable.stdout).toContain("HarnessGate Doctor");
+    expect(docTable.stdout).toContain("4 sessions loaded");
+    expect(docTable.stdout).toContain("hg018-permission-escalation.onnx");
+
+    const docJson = await captureCli(["doctor", "--format", "json"]);
+    expect(docJson.code).toBe(0);
+    const parsed = JSON.parse(docJson.stdout) as { onnxReady: boolean; ruleCount: number };
+    expect(parsed.onnxReady).toBe(true);
+    expect(parsed.ruleCount).toBe(18);
+  });
+
   it("runs compiled bin entrypoint with real process exit codes 0, 1, 2", () => {
     const okRun = spawnSync(
       process.execPath,

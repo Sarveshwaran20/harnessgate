@@ -1,7 +1,26 @@
 #!/usr/bin/env node
 import { runCli } from "./cli.js";
 
-export { CLI_VERSION, CliUsageError, getHelpText, parseCliArgs, runCli } from "./cli.js";
+export {
+  CLI_VERSION,
+  CliUsageError,
+  getHelpText,
+  parseCliArgs,
+  runCli,
+  type CliIo,
+  type FailOnThreshold,
+  type OutputFormat,
+  type ParsedDoctorOptions,
+  type ParsedRulesOptions,
+  type ParsedScanOptions,
+} from "./cli.js";
+export {
+  createTheme,
+  formatSeverityBadge,
+  renderBoxSection,
+  renderLogoBanner,
+  type AnsiTheme,
+} from "./ui.js";
 
 const isDirectExecution =
   typeof process !== "undefined" &&

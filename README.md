@@ -1,16 +1,22 @@
-# HarnessGate
+# HarnessGate CLI
 
-**HarnessGate** is a strictly offline, deterministic static scanner for AI coding-agent configuration files across **Claude Code**, **Codex**, **Cursor**, **GitHub Copilot**, **OpenCode**, and **Gemini CLI**.
+```text
+     _  _                             ___       _
+    | || |__ _ _ _ _ _  ___ ______   / __| __ _| |_ ___
+    | __ / _` | '_| ' \/ -_|_-<_-<  | (_ |/ _` |  _/ -_)
+    |_||_\__,_|_| |_||_\___/__/__/   \___|\__,_|\__\___|
+  [HG] HarnessGate CLI v0.1.0  |  Offline Static + ONNX Agent Security Scanner
+```
 
-It runs in **VS Code Restricted Mode** (before Workspace Trust is granted) and in **CI** as a CLI emitting **SARIF 2.1.0**.
+**HarnessGate** is a strictly offline, deterministic + ONNX ML security scanner CLI for AI coding-agent configuration files across **Claude Code**, **Codex**, **Cursor**, **GitHub Copilot**, **OpenCode**, and **Gemini CLI**, emitting terminal reports, JSON, and **SARIF 2.1.0**.
 
 ## Security & Design Principles
 
-- **100% offline & deterministic**: zero network calls, zero LLM calls, zero telemetry, zero logins.
+- **100% offline & deterministic**: zero network calls, zero LLM API calls, zero telemetry, zero logins.
 - **Plain-text only**: never `eval`, `import`, `require`, or spawn anything from scanned repository files or workspace `node_modules`.
 - **Containment & bounds**: `fs.realpath` containment blocks symlink and Windows junction escapes; `2 MiB` default per-file cap; `.git` and `node_modules` excluded.
-- **Untrusted suppressions stay visible**: `harnessgate-disable-next-line HG-XXX` marks findings as `suppressed` without hiding them from results, SARIF, or the VS Code tree. Use `--no-inline-suppressions` in CI to ignore inline comments completely.
-- **Sanitized output**: secrets are redacted and control/bidirectional Unicode characters are escaped across CLI, SARIF, and Webview UI.
+- **Untrusted suppressions stay visible**: `harnessgate-disable-next-line HG-XXX` marks findings as `suppressed` without hiding them from CLI results or SARIF. Use `--no-inline-suppressions` in CI to ignore inline comments completely.
+- **Sanitized output**: secrets are redacted and control/bidirectional Unicode characters are escaped across CLI tables, JSON, and SARIF.
 
 ## Rules (`HG-001` – `HG-018`)
 
@@ -40,9 +46,10 @@ It runs in **VS Code Restricted Mode** (before Workspace Trust is granted) and i
 ```bash
 harnessgate scan [path] [options]
 harnessgate rules [--format table|json] [--id <RULE_ID>]
+harnessgate doctor [--format table|json]
 ```
 
-Scan options:
+Options:
 - `--format table|json|sarif` (default: `table`)
 - `--min-severity info|low|medium|high|critical`
 - `--fail-on info|low|medium|high|critical|none` (default: `high`)
@@ -50,6 +57,8 @@ Scan options:
 - `--max-file-bytes <n>` (default: `2097152`)
 - `--no-inline-suppressions`
 - `--no-ml` (disable offline ONNX ML rules `HG-015`..`HG-018`)
+- `--no-banner` (omit ASCII logo banner)
+- `--no-color` (disable ANSI color styling)
 
 Exit codes: `0` clean, `1` threshold met, `2` bad flag, unreadable path, or fatal error.
 
@@ -91,19 +100,15 @@ jobs:
 ## Quick Start (1–2 Commands)
 
 ```bash
-# 1. Typecheck, build all packages, run all tests, and run CLI smoke checks
+# 1. Typecheck, build, test, run doctor, inspect rules, and smoke-scan benign-monorepo
 pnpm all
 
-# 2. Scan any repo or fixture, or launch the VS Code extension live
-pnpm harnessgate scan fixtures/trojan-unicode-shadow
-pnpm ext:dev
+# 2. Scan any repository or fixture
+pnpm harnessgate scan fixtures/trojan-unicode-shadow --fail-on none
 ```
 
-Other shortcuts: `pnpm verify` (typecheck + build + tests), `pnpm ext:package` (build `.vsix`), and `pnpm ml:train` (re-train all 4 ML/DL phases).
-
-## Development
+Optional global install so `harnessgate` runs directly from anywhere:
 
 ```bash
-pnpm install --frozen-lockfile
-pnpm verify
+pnpm build && npm install -g ./packages/cli
 ```

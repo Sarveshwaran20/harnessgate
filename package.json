@@ -13,9 +13,8 @@
     "test": "pnpm -r test",
     "verify": "pnpm typecheck && pnpm build && pnpm test",
     "harnessgate": "node packages/cli/dist/index.js",
-    "all": "pnpm verify && pnpm harnessgate rules && pnpm harnessgate scan fixtures/benign-monorepo",
-    "ext:dev": "pnpm build && node -e \"const cp=require('node:child_process');const p=require('node:path');cp.spawnSync('code',['--new-window','--extensionDevelopmentPath='+p.resolve('packages/vscode'),p.resolve('fixtures/trojan-unicode-shadow')],{stdio:'inherit'})\"",
-    "ext:package": "pnpm build && pnpm --filter harnessgate-vscode package",
+    "doctor": "node packages/cli/dist/index.js doctor",
+    "all": "pnpm verify && pnpm doctor && pnpm harnessgate rules && pnpm harnessgate scan fixtures/benign-monorepo",
     "ml:train": "ml-experiments/.venv/bin/python ml-experiments/phase1_prompt_injection/train.py && ml-experiments/.venv/bin/python ml-experiments/phase2_command_risk/train.py && ml-experiments/.venv/bin/python ml-experiments/phase3_secret_obfuscation/train.py && ml-experiments/.venv/bin/python ml-experiments/phase4_permission_escalation/train.py"
   },
   "devDependencies": {
