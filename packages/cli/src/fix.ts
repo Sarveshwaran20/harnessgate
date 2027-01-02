@@ -129,10 +129,12 @@ export function planSafeFixes(
 ): FixPlanResult {
   const rootRealPath = fs.realpathSync(targetPath);
   const mode = options.deep ? "project" : "harness";
-  let collected = collectFiles(rootRealPath, { maxFileBytes: options.maxFileBytes, mode });
+  const baseCollectOpts =
+    options.maxFileBytes !== undefined ? { maxFileBytes: options.maxFileBytes } : {};
+  let collected = collectFiles(rootRealPath, { ...baseCollectOpts, mode });
   if (!options.deep && collected.files.length === 0) {
     collected = collectFiles(rootRealPath, {
-      maxFileBytes: options.maxFileBytes,
+      ...baseCollectOpts,
       mode: "project",
     });
   }

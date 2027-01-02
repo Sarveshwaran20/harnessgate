@@ -43,9 +43,9 @@ export function getTerminalBoxWidth(): number {
 
 export function createTheme(noColor: boolean): AnsiTheme {
   const envNoColor =
-    process.env.NO_COLOR !== undefined && process.env.NO_COLOR !== "";
+    process.env["NO_COLOR"] !== undefined && process.env["NO_COLOR"] !== "";
   const forceColor =
-    process.env.FORCE_COLOR !== undefined && process.env.FORCE_COLOR !== "0";
+    process.env["FORCE_COLOR"] !== undefined && process.env["FORCE_COLOR"] !== "0";
   const isTty =
     typeof process.stdout?.isTTY === "boolean" ? process.stdout.isTTY : false;
 

@@ -44,7 +44,7 @@ export interface CliIo {
 export interface ParsedScanOptions {
   targetPath: string;
   format: OutputFormat;
-  minSeverity?: Severity;
+  minSeverity?: Severity | undefined;
   failOn: FailOnThreshold;
   ignoreRules: string[];
   maxFileBytes: number;
@@ -58,7 +58,7 @@ export interface ParsedScanOptions {
 
 export interface ParsedRulesOptions {
   format: "table" | "json";
-  ruleId?: string;
+  ruleId?: string | undefined;
   noBanner: boolean;
   noColor: boolean;
 }
@@ -905,46 +905,6 @@ async function runInteractiveWizard(
   }
 }
 
-export async function runCli(
-  argv: string[],
-  io: CliIo = {
-    stdout: (t) => process.stdout.write(`${t}\n`),
-    stderr: (t) => process.stderr.write(`${t}\n`),
-  },
-): Promise<number> {
-  const interactiveTty =
-    io.isInteractiveTty ?? (Boolean(process.stdin?.isTTY) && Boolean(process.stdout?.isTTY));
-  if (argv.length === 0 && interactiveTty) {
-    return runInteractiveWizard(io);
-  }
-
-  let parsed: ReturnType<typeof parseCliArgs>;
-  try {
-    parsed = parseCliArgs(argv);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    io.stderr(`Error: ${sanitizeText(message)}`);
-    return 2;
-  }
-
-  if (parsed.action === "interactive") {
-    return runInteractiveWizard(io, Boolean(parsed.noBanner), Boolean(parsed.noColor));
-  }
-
-  if (parsed.action === "help") {
-    io.stdout(getHelpText(Boolean(parsed.noColor), Boolean(parsed.noBanner)));
-    return 0;
-  }
-
-  if (parsed.action === "version") {
-    io.stdout(CLI_VERSION);
-    return 0;
-  }
-
-  if (parsed.action === "doctor") {
-    return runDoctor(parsed.doctorOptions!, io);
-  }
-
 async function collectAndScanTarget(
   targetPath: string,
   options: { maxFileBytes: number; deep: boolean; ignoreRules: string[]; noInlineSuppressions: boolean; disableMl: boolean },
@@ -986,7 +946,6 @@ async function runAiFixWorkflow(
   interactiveTty: boolean,
 ): Promise<number> {
   const theme = createTheme(fOpts.noColor);
-  const out: string[] = [];
   if (!fOpts.noBanner) {
     io.stdout(renderLogoBanner(CLI_VERSION, theme));
     io.stdout("");
@@ -1119,9 +1078,48 @@ async function runAiFixWorkflow(
   }
 
   io.stdout(renderBoxSection("Applied Fixes & Live Verification Re-Scan", liveRows, theme));
-  void out;
   return 0;
 }
+
+export async function runCli(
+  argv: string[],
+  io: CliIo = {
+    stdout: (t) => process.stdout.write(`${t}\n`),
+    stderr: (t) => process.stderr.write(`${t}\n`),
+  },
+): Promise<number> {
+  const interactiveTty =
+    io.isInteractiveTty ?? (Boolean(process.stdin?.isTTY) && Boolean(process.stdout?.isTTY));
+  if (argv.length === 0 && interactiveTty) {
+    return runInteractiveWizard(io);
+  }
+
+  let parsed: ReturnType<typeof parseCliArgs>;
+  try {
+    parsed = parseCliArgs(argv);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    io.stderr(`Error: ${sanitizeText(message)}`);
+    return 2;
+  }
+
+  if (parsed.action === "interactive") {
+    return runInteractiveWizard(io, Boolean(parsed.noBanner), Boolean(parsed.noColor));
+  }
+
+  if (parsed.action === "help") {
+    io.stdout(getHelpText(Boolean(parsed.noColor), Boolean(parsed.noBanner)));
+    return 0;
+  }
+
+  if (parsed.action === "version") {
+    io.stdout(CLI_VERSION);
+    return 0;
+  }
+
+  if (parsed.action === "doctor") {
+    return runDoctor(parsed.doctorOptions!, io);
+  }
 
   if (parsed.action === "fix") {
     return runAiFixWorkflow(parsed.fixOptions!, io, interactiveTty);
