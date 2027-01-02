@@ -259,45 +259,114 @@ export function renderBoxSection(title: string, rows: readonly string[], theme: 
   ].join("\n");
 }
 
+export type AnimationPreset = "scan" | "neural" | "verify";
+
+const SCAN_SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const;
+const NEURAL_CORES = ["◈", "◇", "◆", "❖"] as const;
+const RADAR_WIDTH = 12;
+
+function buildRadarWave(tick: number, width: number, fillChar = "█", trailChar = "▓", dimChar = "░"): string {
+  const period = Math.max(2, (width - 1) * 2);
+  const pos = tick % period;
+  const idx = pos < width ? pos : period - pos;
+  let bar = "";
+  for (let i = 0; i < width; i++) {
+    if (i === idx) bar += fillChar;
+    else if (Math.abs(i - idx) === 1) bar += trailChar;
+    else bar += dimChar;
+  }
+  return bar;
+}
+
+export async function animateLogoReveal(
+  version: string,
+  theme: AnsiTheme,
+  stdout: (line: string) => void,
+  enabled: boolean,
+): Promise<void> {
+  const bannerLines = renderLogoBanner(version, theme).split("\n");
+  if (!enabled || !theme.enabled) {
+    stdout(bannerLines.join("\n"));
+    return;
+  }
+  process.stdout.write("\x1b[?25l");
+  try {
+    for (let i = 0; i < bannerLines.length; i++) {
+      stdout(bannerLines[i]!);
+      if (i < bannerLines.length - 1) {
+        await new Promise((resolve) => setTimeout(resolve, 18));
+      }
+    }
+  } finally {
+    process.stdout.write("\x1b[?25h");
+  }
+}
+
 export async function runWithAsciiAnimation<T>(
   enabled: boolean,
   theme: AnsiTheme,
   work: (setPhase: (label: string) => void) => Promise<T>,
+  preset: AnimationPreset = "scan",
 ): Promise<T> {
   if (!enabled) {
     return work(() => {});
   }
 
-  const spinnerFrames = ["[|]", "[/]", "[-]", "[\\]"];
-  const pulseFrames = ["[>---]", "[=>--]", "[==>-]", "[===>]", "[==<-]", "[=<--]"];
   let tick = 0;
-  let phase = "Finding files to check...";
+  let phase =
+    preset === "neural"
+      ? "Seq2Seq Transformer generating code patches..."
+      : preset === "verify"
+        ? "Re-scanning modified files..."
+        : "Finding files to check...";
   const start = performance.now();
 
   const renderFrame = () => {
-    const spin = spinnerFrames[tick % spinnerFrames.length]!;
-    const pulse = pulseFrames[tick % pulseFrames.length]!;
+    const spin = SCAN_SPINNER[tick % SCAN_SPINNER.length]!;
+    const core = NEURAL_CORES[Math.floor(tick / 2) % NEURAL_CORES.length]!;
+    const elapsedSec = ((performance.now() - start) / 1000).toFixed(1);
+    const wave =
+      preset === "neural"
+        ? buildRadarWave(tick, RADAR_WIDTH, "▸", "▹", "·")
+        : buildRadarWave(tick, RADAR_WIDTH);
     tick++;
+
+    let badge = `[${core} SCAN]`;
+    let accent = theme.cyan;
+    let waveColor = theme.aqua;
+    if (preset === "neural") {
+      badge = `[${core} AI-GEN]`;
+      accent = theme.purple;
+      waveColor = theme.magenta;
+    } else if (preset === "verify") {
+      badge = `[${core} VERIFY]`;
+      accent = theme.green;
+      waveColor = theme.cyan;
+    }
+
     const line = theme.enabled
-      ? `\r\x1b[2K${theme.cyan}${theme.bold}${spin}${theme.reset} ${theme.aqua}${pulse}${theme.reset} ${theme.whiteBold}${phase}${theme.reset}`
-      : `\r${spin} ${pulse} ${phase}`;
+      ? `\r\x1b[2K${accent}${theme.bold}${spin} ${badge}${theme.reset} ${waveColor}[${wave}]${theme.reset} ${theme.whiteBold}${phase}${theme.reset} ${theme.gray}(${elapsedSec}s)${theme.reset}`
+      : `\r${spin} ${badge} [${wave}] ${phase} (${elapsedSec}s)`;
     process.stderr.write(line);
   };
 
+  if (theme.enabled) {
+    process.stderr.write("\x1b[?25l");
+  }
   renderFrame();
-  const timer = setInterval(renderFrame, 65);
+  const timer = setInterval(renderFrame, 60);
 
   try {
     const result = await work((next) => {
       phase = next;
     });
     const elapsed = performance.now() - start;
-    if (elapsed < 260) {
-      await new Promise((resolve) => setTimeout(resolve, 260 - elapsed));
+    if (elapsed < 320) {
+      await new Promise((resolve) => setTimeout(resolve, 320 - elapsed));
     }
     return result;
   } finally {
     clearInterval(timer);
-    process.stderr.write("\r\x1b[2K");
+    process.stderr.write(theme.enabled ? "\r\x1b[2K\x1b[?25h" : "\r\x1b[2K");
   }
 }

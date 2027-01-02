@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { runCli } from "../src/cli.js";
+import { animateLogoReveal, createTheme, runCli, runWithAsciiAnimation } from "../src/index.js";
 
 const FIXTURES_DIR = path.resolve(__dirname, "../../../fixtures");
 const CLI_ENTRY = path.resolve(__dirname, "../dist/index.js");
@@ -316,5 +316,27 @@ describe("harnessgate CLI", () => {
       encoding: "utf8",
     });
     expect(badRun.status).toBe(2);
+  });
+
+  it("runs custom ASCII animation presets (scan, neural, verify) and logo reveal cleanly", async () => {
+    const plainTheme = createTheme(true);
+    const out: string[] = [];
+    await animateLogoReveal("0.1.0", plainTheme, (line) => out.push(line), false);
+    expect(out.join("\n")).toContain("HARNESSGATE");
+
+    const scanRes = await runWithAsciiAnimation(
+      false,
+      plainTheme,
+      async (setPhase) => {
+        setPhase("Scanning...");
+        return "scan-ok";
+      },
+      "scan",
+    );
+    const neuralRes = await runWithAsciiAnimation(false, plainTheme, async () => "neural-ok", "neural");
+    const verifyRes = await runWithAsciiAnimation(false, plainTheme, async () => "verify-ok", "verify");
+    expect(scanRes).toBe("scan-ok");
+    expect(neuralRes).toBe("neural-ok");
+    expect(verifyRes).toBe("verify-ok");
   });
 });

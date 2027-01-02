@@ -29,6 +29,7 @@ export {
   type GuardStatusResult,
 } from "./guard.js";
 export {
+  animateLogoReveal,
   createTheme,
   formatBytes,
   formatSeverityBadge,
@@ -39,6 +40,7 @@ export {
   runWithAsciiAnimation,
   stripAnsi,
   visibleLength,
+  type AnimationPreset,
   type AnsiTheme,
 } from "./ui.js";
 

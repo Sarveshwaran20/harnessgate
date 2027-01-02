@@ -19,6 +19,7 @@ import {
 import { applyApprovedAiProposals, generateAiFixProposals } from "./aiFixer.js";
 import { getGuardStatus, installPreCommitGuard, removePreCommitGuard } from "./guard.js";
 import {
+  animateLogoReveal,
   createTheme,
   formatBytes,
   formatSeverityBadge,
@@ -822,12 +823,13 @@ async function runInteractiveWizard(
   io: CliIo,
   noBanner = false,
   noColor = false,
+  interactiveTty = false,
 ): Promise<number> {
   const theme = createTheme(noColor);
   const ask = io.prompt ?? defaultPrompt;
 
   if (!noBanner) {
-    io.stdout(renderLogoBanner(CLI_VERSION, theme));
+    await animateLogoReveal(CLI_VERSION, theme, io.stdout, interactiveTty);
     io.stdout("");
   }
 
@@ -946,20 +948,29 @@ async function runAiFixWorkflow(
   interactiveTty: boolean,
 ): Promise<number> {
   const theme = createTheme(fOpts.noColor);
+  const shouldAnimate = interactiveTty && !fOpts.noBanner;
   if (!fOpts.noBanner) {
-    io.stdout(renderLogoBanner(CLI_VERSION, theme));
+    await animateLogoReveal(CLI_VERSION, theme, io.stdout, shouldAnimate);
     io.stdout("");
   }
 
   let initial;
   try {
-    initial = await collectAndScanTarget(fOpts.targetPath, {
-      maxFileBytes: fOpts.maxFileBytes,
-      deep: fOpts.deep,
-      ignoreRules: [],
-      noInlineSuppressions: false,
-      disableMl: false,
-    });
+    initial = await runWithAsciiAnimation(
+      shouldAnimate,
+      theme,
+      async (setPhase) => {
+        setPhase(`Scanning ${fOpts.targetPath} for security issues...`);
+        return collectAndScanTarget(fOpts.targetPath, {
+          maxFileBytes: fOpts.maxFileBytes,
+          deep: fOpts.deep,
+          ignoreRules: [],
+          noInlineSuppressions: false,
+          disableMl: false,
+        });
+      },
+      "scan",
+    );
   } catch (err) {
     io.stderr(`Fatal error: ${sanitizeText(err instanceof Error ? err.message : String(err))}`);
     return 2;
@@ -977,7 +988,17 @@ async function runAiFixWorkflow(
     return 0;
   }
 
-  const proposals = await generateAiFixProposals(fOpts.targetPath, activeInitial);
+  const proposals = await runWithAsciiAnimation(
+    shouldAnimate,
+    theme,
+    async (setPhase) => {
+      setPhase(
+        `Decoding fixes for ${activeInitial.length} issue(s) with hg020-seq2seq...`,
+      );
+      return generateAiFixProposals(fOpts.targetPath, activeInitial);
+    },
+    "neural",
+  );
   if (proposals.length === 0) {
     io.stdout(
       renderBoxSection(
@@ -1050,14 +1071,24 @@ async function runAiFixWorkflow(
     return 0;
   }
 
-  const modifiedFiles = applyApprovedAiProposals(fOpts.targetPath, approved);
-  const verified = await collectAndScanTarget(fOpts.targetPath, {
-    maxFileBytes: fOpts.maxFileBytes,
-    deep: fOpts.deep,
-    ignoreRules: [],
-    noInlineSuppressions: false,
-    disableMl: false,
-  });
+  const { modifiedFiles, verified } = await runWithAsciiAnimation(
+    shouldAnimate,
+    theme,
+    async (setPhase) => {
+      setPhase(`Applying ${approved.length} approved fix(es)...`);
+      const mod = applyApprovedAiProposals(fOpts.targetPath, approved);
+      setPhase("Running live verification re-scan...");
+      const ver = await collectAndScanTarget(fOpts.targetPath, {
+        maxFileBytes: fOpts.maxFileBytes,
+        deep: fOpts.deep,
+        ignoreRules: [],
+        noInlineSuppressions: false,
+        disableMl: false,
+      });
+      return { modifiedFiles: mod, verified: ver };
+    },
+    "verify",
+  );
 
   const beforeCount = activeInitial.length;
   const afterCount = verified.result.findings.filter((f) => !f.suppressed).length;
@@ -1091,7 +1122,7 @@ export async function runCli(
   const interactiveTty =
     io.isInteractiveTty ?? (Boolean(process.stdin?.isTTY) && Boolean(process.stdout?.isTTY));
   if (argv.length === 0 && interactiveTty) {
-    return runInteractiveWizard(io);
+    return runInteractiveWizard(io, false, false, interactiveTty);
   }
 
   let parsed: ReturnType<typeof parseCliArgs>;
@@ -1104,7 +1135,12 @@ export async function runCli(
   }
 
   if (parsed.action === "interactive") {
-    return runInteractiveWizard(io, Boolean(parsed.noBanner), Boolean(parsed.noColor));
+    return runInteractiveWizard(
+      io,
+      Boolean(parsed.noBanner),
+      Boolean(parsed.noColor),
+      interactiveTty,
+    );
   }
 
   if (parsed.action === "help") {
