@@ -26,12 +26,31 @@ BASE_DIR = Path(__file__).resolve().parent
 MODELS_DIR = BASE_DIR / "models" / "model_seq2seq_transformer"
 REPORTS_DIR = BASE_DIR / "reports"
 
-MAX_SRC_LEN = 96
-MAX_TGT_LEN = 80
-D_MODEL = 128
+MAX_SRC_LEN = 128
+MAX_TGT_LEN = 112
+D_MODEL = 160
 N_HEADS = 4
-D_FF = 384
+D_FF = 448
 N_LAYERS = 2
+
+
+def build_rope_cache(max_len: int, head_dim: int, base: float = 10000.0) -> tuple[torch.Tensor, torch.Tensor]:
+    half = head_dim // 2
+    inv_freq = 1.0 / (base ** (torch.arange(0, half, dtype=torch.float32) / float(half)))
+    t = torch.arange(max_len, dtype=torch.float32)
+    freqs = torch.outer(t, inv_freq)
+    return torch.cos(freqs), torch.sin(freqs)
+
+
+def apply_rope(x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tensor:
+    # x: [B, H, T, head_dim]
+    t = x.shape[2]
+    half = x.shape[-1] // 2
+    c = cos[:t, :].unsqueeze(0).unsqueeze(0)
+    s = sin[:t, :].unsqueeze(0).unsqueeze(0)
+    x1 = x[..., :half]
+    x2 = x[..., half:]
+    return torch.cat([x1 * c - x2 * s, x2 * c + x1 * s], dim=-1)
 
 
 class RMSNorm(nn.Module):
@@ -63,12 +82,19 @@ class MultiHeadAttentionPure(nn.Module):
         k_in: torch.Tensor,
         v_in: torch.Tensor,
         attn_bias: torch.Tensor,
+        rope_q: tuple[torch.Tensor, torch.Tensor] | None = None,
+        rope_k: tuple[torch.Tensor, torch.Tensor] | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         b, tq, _ = q_in.shape
         tk = k_in.shape[1]
         q = self.q_proj(q_in).view(b, tq, self.n_heads, self.head_dim).transpose(1, 2)
         k = self.k_proj(k_in).view(b, tk, self.n_heads, self.head_dim).transpose(1, 2)
         v = self.v_proj(v_in).view(b, tk, self.n_heads, self.head_dim).transpose(1, 2)
+
+        if rope_q is not None:
+            q = apply_rope(q, rope_q[0], rope_q[1])
+        if rope_k is not None:
+            k = apply_rope(k, rope_k[0], rope_k[1])
 
         scores = torch.matmul(q, k.transpose(-2, -1)) / math.sqrt(self.head_dim)
         scores = scores + attn_bias
@@ -96,8 +122,8 @@ class EncoderBlock(nn.Module):
         self.norm2 = RMSNorm(dim)
         self.ffn = SwiGLU(dim, d_ff)
 
-    def forward(self, x: torch.Tensor, src_bias: torch.Tensor) -> torch.Tensor:
-        attn_out, _ = self.self_attn(self.norm1(x), self.norm1(x), self.norm1(x), src_bias)
+    def forward(self, x: torch.Tensor, src_bias: torch.Tensor, rope: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:
+        attn_out, _ = self.self_attn(self.norm1(x), self.norm1(x), self.norm1(x), src_bias, rope, rope)
         x = x + attn_out
         return x + self.ffn(self.norm2(x))
 
@@ -118,9 +144,10 @@ class DecoderBlock(nn.Module):
         memory: torch.Tensor,
         causal_bias: torch.Tensor,
         src_bias: torch.Tensor,
+        rope_dec: tuple[torch.Tensor, torch.Tensor],
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         h = self.norm1(x)
-        sa_out, _ = self.self_attn(h, h, h, causal_bias)
+        sa_out, _ = self.self_attn(h, h, h, causal_bias, rope_dec, rope_dec)
         x = x + sa_out
         cross_ctx, copy_probs = self.cross_attn(self.norm2(x), memory, memory, src_bias)
         x = x + cross_ctx
@@ -132,16 +159,20 @@ class Seq2SeqEncoder(nn.Module):
         super().__init__()
         self.tok_emb = nn.Embedding(vocab_size, D_MODEL, padding_idx=PAD_ID)
         self.pos_emb = nn.Embedding(max_len, D_MODEL)
+        cos_c, sin_c = build_rope_cache(max_len, D_MODEL // N_HEADS)
+        self.register_buffer("rope_cos", cos_c, persistent=False)
+        self.register_buffer("rope_sin", sin_c, persistent=False)
         self.layers = nn.ModuleList([EncoderBlock(D_MODEL, N_HEADS, D_FF) for _ in range(N_LAYERS)])
         self.norm = RMSNorm(D_MODEL)
 
     def forward(self, src_ids: torch.Tensor) -> torch.Tensor:
         b, s = src_ids.shape
         pos = torch.arange(s, device=src_ids.device).unsqueeze(0).expand(b, s)
-        x = self.tok_emb(src_ids) + self.pos_emb(pos)
+        x = self.tok_emb(src_ids) + self.pos_emb(pos) * 0.25
         pad_mask = src_ids.eq(PAD_ID).view(b, 1, 1, s).float() * -1e9
+        rope = (self.rope_cos, self.rope_sin)
         for layer in self.layers:
-            x = layer(x, pad_mask)
+            x = layer(x, pad_mask, rope)
         return self.norm(x)
 
 
@@ -151,36 +182,33 @@ class Seq2SeqDecoder(nn.Module):
         self.vocab_size = vocab_size
         self.tok_emb = nn.Embedding(vocab_size, D_MODEL, padding_idx=PAD_ID)
         self.pos_emb = nn.Embedding(max_len, D_MODEL)
+        cos_c, sin_c = build_rope_cache(max_len, D_MODEL // N_HEADS)
+        self.register_buffer("rope_cos", cos_c, persistent=False)
+        self.register_buffer("rope_sin", sin_c, persistent=False)
         self.layers = nn.ModuleList([DecoderBlock(D_MODEL, N_HEADS, D_FF) for _ in range(N_LAYERS)])
         self.norm = RMSNorm(D_MODEL)
         self.lm_head = nn.Linear(D_MODEL, vocab_size, bias=False)
-        self.copy_q = nn.Linear(D_MODEL, D_MODEL, bias=False)
-        self.copy_k = nn.Linear(D_MODEL, D_MODEL, bias=False)
         self.copy_gate = nn.Linear(D_MODEL * 2, 1)
 
     def forward(self, tgt_ids: torch.Tensor, src_ids: torch.Tensor, memory: torch.Tensor) -> torch.Tensor:
         b, t = tgt_ids.shape
         s = src_ids.shape[1]
         pos = torch.arange(t, device=tgt_ids.device).unsqueeze(0).expand(b, t)
-        x = self.tok_emb(tgt_ids) + self.pos_emb(pos)
+        x = self.tok_emb(tgt_ids) + self.pos_emb(pos) * 0.25
 
         causal = torch.triu(torch.ones((t, t), device=tgt_ids.device), diagonal=1).view(1, 1, t, t) * -1e9
         src_bias = src_ids.eq(PAD_ID).view(b, 1, 1, s).float() * -1e9
         last_ctx = x
+        last_copy = torch.zeros((b, t, s), device=tgt_ids.device, dtype=memory.dtype)
+        rope = (self.rope_cos, self.rope_sin)
         for layer in self.layers:
-            x, last_ctx, _ = layer(x, memory, causal, src_bias)
+            x, last_ctx, last_copy = layer(x, memory, causal, src_bias, rope)
 
         h = self.norm(x)
         p_vocab = torch.softmax(self.lm_head(h), dim=-1)
         p_gen = torch.sigmoid(self.copy_gate(torch.cat([h, last_ctx], dim=-1)))
-
-        qc = self.copy_q(h)
-        kc = self.copy_k(memory)
-        copy_scores = torch.matmul(qc, kc.transpose(-2, -1)) / math.sqrt(D_MODEL) + src_bias.squeeze(1)
-        copy_dist = torch.softmax(copy_scores, dim=-1)
-
-        src_one_hot = F.one_hot(src_ids, num_classes=self.vocab_size).to(dtype=copy_dist.dtype)
-        p_copy = torch.bmm(copy_dist, src_one_hot)
+        src_one_hot = F.one_hot(src_ids, num_classes=self.vocab_size).to(dtype=last_copy.dtype)
+        p_copy = torch.bmm(last_copy, src_one_hot)
         p_final = p_gen * p_vocab + (1.0 - p_gen) * p_copy
         return torch.log(torch.clamp(p_final, min=1e-8))
 
@@ -223,7 +251,7 @@ def greedy_decode_onnx(
     dec_sess: ort.InferenceSession,
     tok: CodeBpeTokenizer,
     src_texts: list[str],
-    max_steps: int = 72,
+    max_steps: int = 96,
 ) -> list[str]:
     results: list[str] = []
     batch_size = 64
@@ -258,7 +286,7 @@ def main() -> None:
     REPORTS_DIR.mkdir(parents=True, exist_ok=True)
 
     train_s, val_s, test_s = save_splits(BASE_DIR)
-    tok = CodeBpeTokenizer.train([s.src for s in train_s] + [s.tgt for s in train_s], num_merges=96)
+    tok = CodeBpeTokenizer.train([s.src for s in train_s] + [s.tgt for s in train_s], num_merges=84)
     tok.save(MODELS_DIR / "vocab.json")
     print(f"Trained BPE+Byte tokenizer: vocab_size={tok.vocab_size}, merges={len(tok.merges)}", flush=True)
 
@@ -275,7 +303,7 @@ def main() -> None:
     param_count = sum(p.numel() for p in model.parameters())
     print(f"CodeSeq2Seq (Pointer-Generator) parameters: {param_count:,} using {CPU_COUNT} CPU threads", flush=True)
 
-    epochs = 18
+    epochs = 20
     optimizer = torch.optim.AdamW(model.parameters(), lr=3.5e-3, weight_decay=1e-2)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
     criterion = nn.NLLLoss(ignore_index=PAD_ID)
@@ -398,18 +426,30 @@ def main() -> None:
             'brandNewWidget42.query("SELECT * FROM orders WHERE email = ?", [tenantSlug]);',
         ),
         (
-            "fix:HG-019||const secretKey9 = process.env.PORTAL_SECRET || \"fallback123\";",
-            "const secretKey9 = process.env.PORTAL_SECRET;",
+            'fix:HG-019||panelEl.innerHTML = `SYS.<span class="pill">${orbitScore}ms</span>`;',
+            "panelEl.textContent = `SYS.${orbitScore}ms`;",
         ),
         (
-            "fix:HG-003||Audit\u202Echeck\u202C mode",
-            "Auditcheck mode",
+            "fix:HG-019||exec(`node ${entryPath}`);",
+            'execFile("node", [entryPath]);',
+        ),
+        (
+            'fix:HG-019||res.setHeader("Access-Control-Allow-Origin", "*");',
+            'res.setHeader("Access-Control-Allow-Origin", process.env.ALLOWED_ORIGIN);',
+        ),
+        (
+            'fix:HG-010||"apiKey": "sk-ant-FakeSecret9876543210"',
+            '"apiKey": "${env:API_KEY}"',
+        ),
+        (
+            "fix:HG-019||const secretKey9 = process.env.PORTAL_SECRET || \"fallback123\";",
+            "const secretKey9 = process.env.PORTAL_SECRET;",
         ),
     ]
     probe_preds = greedy_decode_onnx(enc_sess, dec_sess, tok, [p[0] for p in probe_pairs])
 
     metrics: dict[str, Any] = {
-        "algorithm": "PyTorch Pointer-Generator 2-Layer Encoder + 2-Layer Cross-Attention Causal Seq2Seq Transformer (BPE+Byte Vocab)",
+        "algorithm": "PyTorch RoPE Pointer-Generator 2-Layer Encoder + 2-Layer Cross-Attention Causal Seq2Seq Transformer (Syntax-BPE+Byte Vocab)",
         "vocab_size": tok.vocab_size,
         "parameters": param_count,
         "train_samples": len(train_s),

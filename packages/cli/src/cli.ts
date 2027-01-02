@@ -31,6 +31,7 @@ import {
   formatSeverityBadge,
   renderBar,
   renderBoxSection,
+  renderCleanMenu,
   renderLogoBanner,
   runWithAsciiAnimation,
   type AnsiTheme,
@@ -966,30 +967,31 @@ async function runInteractiveWizard(
   }
 
   io.stdout(
-    renderBoxSection(
-      "Interactive Menu",
+    renderCleanMenu(
+      "Commands",
       [
-        "1) Scan any folder or repository (--deep)",
-        "2) Scan & export offline HTML / Markdown audit report",
-        "3) Auto-fix safe issues (asks permission + saves undo backup)",
-        "4) Undo last AI fix rollback (restore files from backup)",
-        "5) Start live security watchdog (watch files as you code)",
-        "6) Install/check Git pre-commit guard (blocks risky commits)",
-        "7) Show all 19 security rules (static + ONNX-ML)",
-        "8) Run SentinelX doctor (check ONNX models & runtime)",
-        "9) Exit",
+        { key: "1", label: "Scan folder", hint: "static + ONNX ML" },
+        { key: "2", label: "Export report", hint: "HTML / Markdown" },
+        { key: "3", label: "Fix with AI", hint: "preview & approve" },
+        { key: "4", label: "Undo last fix", hint: "restore backup" },
+        { key: "5", label: "Watch live", hint: "on-save checks" },
+        { key: "6", label: "Git guard", hint: "pre-commit hook" },
+        { key: "7", label: "Rules", hint: "HG-001..HG-019" },
+        { key: "8", label: "Doctor", hint: "ONNX diagnostics" },
+        { key: "9", label: "Exit" },
       ],
       theme,
     ),
   );
+  io.stdout("");
 
-  const choice = (await ask("Choose an option [1-9] (default 1): ")).trim() || "1";
+  const choice = (await ask("  Select [1-9] (1): ")).trim() || "1";
   const flagArgs = [...(noColor ? ["--no-color"] : []), "--no-banner"];
 
   switch (choice) {
     case "1": {
-      const target = (await ask("Enter repository/folder path to scan [.]: ")).trim() || ".";
-      const mlAnswer = (await ask("Enable local ML models? [Y/n]: "))
+      const target = (await ask("  Path [.]: ")).trim() || ".";
+      const mlAnswer = (await ask("  Local ML [Y/n]: "))
         .trim()
         .toLowerCase();
       const extraFlags = mlAnswer === "n" || mlAnswer === "no" ? ["--no-ml"] : [];
@@ -998,7 +1000,7 @@ async function runInteractiveWizard(
         io,
       );
       if (scanExit === 0 || scanExit === 1) {
-        const fixAns = (await ask("Run offline AI fixer & ask permission to patch issues? [Y/n]: "))
+        const fixAns = (await ask("  Run AI fixer? [Y/n]: "))
           .trim()
           .toLowerCase();
         if (fixAns !== "n" && fixAns !== "no") {
@@ -1008,30 +1010,30 @@ async function runInteractiveWizard(
       return scanExit;
     }
     case "2": {
-      const target = (await ask("Enter repository/folder path to report [.]: ")).trim() || ".";
-      const fmtAns = ((await ask("Report format [html/md] (default html): ")).trim().toLowerCase() || "html") === "md" ? "md" : "html";
+      const target = (await ask("  Path [.]: ")).trim() || ".";
+      const fmtAns = ((await ask("  Format [html/md] (html): ")).trim().toLowerCase() || "html") === "md" ? "md" : "html";
       const defaultOut = fmtAns === "md" ? "sentinelx-audit.md" : "sentinelx-audit.html";
-      const outPath = (await ask(`Output file path [${defaultOut}]: `)).trim() || defaultOut;
+      const outPath = (await ask(`  Output [${defaultOut}]: `)).trim() || defaultOut;
       return runCli(
         ["scan", target, "--deep", "--format", fmtAns, "--out", outPath, "--fail-on", "none", ...flagArgs],
         io,
       );
     }
     case "3": {
-      const target = (await ask("Enter repository/folder path to scan & AI-fix [.]: ")).trim() || ".";
+      const target = (await ask("  Path [.]: ")).trim() || ".";
       return runCli(["fix", target, "--deep", ...flagArgs], io);
     }
     case "4": {
-      const target = (await ask("Enter repository/folder path to restore from backup [.]: ")).trim() || ".";
+      const target = (await ask("  Path [.]: ")).trim() || ".";
       return runCli(["undo", target, "--deep", ...flagArgs], io);
     }
     case "5": {
-      const target = (await ask("Enter repository/folder path to watch live [.]: ")).trim() || ".";
+      const target = (await ask("  Path [.]: ")).trim() || ".";
       return runCli(["watch", target, "--deep", ...flagArgs], io);
     }
     case "6": {
-      const target = (await ask("Enter git repo path for pre-commit guard [.]: ")).trim() || ".";
-      const actionAns = (await ask("Guard action [install/status/uninstall] (default install): "))
+      const target = (await ask("  Repo path [.]: ")).trim() || ".";
+      const actionAns = (await ask("  Action [install/status/uninstall] (install): "))
         .trim()
         .toLowerCase() || "install";
       return runCli(["guard", actionAns, target, ...flagArgs], io);

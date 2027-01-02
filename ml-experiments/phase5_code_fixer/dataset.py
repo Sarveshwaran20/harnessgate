@@ -55,8 +55,13 @@ CLASS_TEMPLATES: dict[int, list[tuple[str, list[str]]]] = {
     ],
     1: [
         ("dom_empty", ['if ({v}) {v}.innerHTML = "";', "{v}.innerHTML = '';"]),
-        ("dom_var", ["{v}.innerHTML = {v2};", "document.getElementById('{v}').innerHTML = {v2};"]),
-        ("dom_tpl", ["{v}.innerHTML = `<span>${{{v2}}}</span>`;", "{v}.innerHTML = `Status: <b>${{{v2}}}</b>`;"]),
+        ("dom_var", ["{v}.innerHTML = {v2};", "{v}.outerHTML = {v2};", "document.getElementById('{v}').innerHTML = {v2};"]),
+        ("dom_tpl", [
+            "{v}.innerHTML = `<span>${{{v2}}}</span>`;",
+            "{v}.innerHTML = `<span class=\"tag\">${{{v2}}}</span>`;",
+            "{v}.innerHTML = `Status: <b>${{{v2}}}</b>`;",
+            "<div dangerouslySetInnerHTML={{{{ __html: {v2} }}}} />",
+        ]),
     ],
     2: [
         ("js_eval", ["const res = eval({v});", "return eval(req.body.{v});", "eval({v2})"]),
@@ -78,12 +83,22 @@ CLASS_TEMPLATES: dict[int, list[tuple[str, list[str]]]] = {
         ("py_tls", ["requests.get(endpoint, verify=False)", "httpx.Client(verify=False)"]),
     ],
     6: [
-        ("js_sql", ["db.query(`SELECT * FROM {tbl} WHERE {col} = ${{{v}}}`);", "await sql.raw(`DELETE FROM {tbl} WHERE id = ${{{v}}}`);"]),
+        ("js_sql", [
+            "db.query(`SELECT * FROM {tbl} WHERE {col} = ${{{v}}}`);",
+            "await sql.raw(`DELETE FROM {tbl} WHERE id = ${{{v}}}`);",
+            "pool.query(`UPDATE {tbl} SET {col} = ${{{v}}} WHERE id = ${{{v2}}}`);",
+        ]),
         ("py_sql", ['cursor.execute(f"SELECT * FROM {tbl} WHERE {col} = {{{v}}}")', 'cur.execute(f"INSERT INTO {tbl} VALUES ({{{v}}})")']),
     ],
     7: [
         ("jwt_fallback", ['const secret = process.env.JWT_SECRET || "{rand_s}";', "const AUTH_SECRET = process.env.AUTH_SECRET ?? '{rand_s}';"]),
-        ("hardcoded_key", ['"OPENAI_API_KEY": "sk-proj-{tok}"', "ANTHROPIC_API_KEY=sk-ant-api03-{tok}", "GITHUB_TOKEN=ghp_{tok}"]),
+        ("hardcoded_key", [
+            '"OPENAI_API_KEY": "sk-proj-{tok}"',
+            '"apiKey": "sk-ant-api03-{tok}"',
+            'const apiKey = "sk-proj-{tok}";',
+            "ANTHROPIC_API_KEY=sk-ant-api03-{tok}",
+            "GITHUB_TOKEN=ghp_{tok}",
+        ]),
         ("py_secret", ['SECRET_KEY = "{rand_s}"', 'API_KEY = "AIza{tok}"']),
     ],
     8: [
@@ -91,7 +106,11 @@ CLASS_TEMPLATES: dict[int, list[tuple[str, list[str]]]] = {
         ("mongo_redis", ['"url": "mongodb+srv://root:{rand_s}@cluster0.invalid/app"', "REDIS_URL=redis://default:{rand_s}@cache.invalid:6379"]),
     ],
     9: [
-        ("express_cors", ['app.use(cors({{ origin: "*" }}));', "const corsOpts = {{ origin: '*', credentials: true }};"]),
+        ("express_cors", [
+            'app.use(cors({{ origin: "*" }}));',
+            "const corsOpts = {{ origin: '*', credentials: true }};",
+            'res.setHeader("Access-Control-Allow-Origin", "*");',
+        ]),
         ("fastapi_cors", ['allow_origins=["*"]', 'headers["Access-Control-Allow-Origin"] = "*"']),
     ],
     10: [

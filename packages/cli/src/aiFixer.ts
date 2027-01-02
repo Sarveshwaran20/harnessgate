@@ -152,7 +152,7 @@ function isSafeGeneratedPatch(
   if (!generatedTrimmed || generatedTrimmed === beforeTrimmed) return false;
   if (strategy === "manual_review") return false;
   if (confidence < 0.55) return false;
-  if (tokenCount >= 71 || beforeTrimmed.length > 200) return false;
+  if (tokenCount >= 95 || beforeTrimmed.length > 260) return false;
   if (generatedTrimmed.includes("fix:HG-") || generatedTrimmed.includes("\uFFFD")) return false;
   if (/[\r\n]/.test(generatedTrimmed)) return false;
 

@@ -26,9 +26,9 @@ The exported INT8 / FP32 ONNX models power offline scanner rules `HG-015`..`HG-0
    - Model 2: `LightGBM 4.7` MultiClass GBDT (`SVD-80` char n-grams + AST signals)
    - Model 3 (**Production ONNX**): PyTorch 3-Layer `RoPE` + `RMSNorm` + `SwiGLU` Multi-Scale Code-Fixer Transformer (`model3_pytorch_rope_code_fixer/model.onnx` -> `packages/core/models/hg020-code-fixer.onnx`, `hg020-scaler.json`, `hg020-classes.json`)
 
-6. **`phase6_generative_fixer/`** (`hg020-gen-encoder.onnx` + `hg020-gen-decoder.onnx`) — Generative Offline Seq2Seq Code-Fixer Transformer (`1,131,009` params, `CodeBpeTokenizer` 355-vocab BPE+UTF-8 byte fallback, 2-layer Encoder + 2-layer Cross-Attention Causal Decoder with dedicated Bilinear Pointer-Copy gate):
-   - Trained & evaluated on disjoint identifier pools (`4,706` train / `908` val / `929` held-out test, `95.26%` exact character-for-character match on unseen variable names, `4/4` zero-shot unseen code probes exact)
-   - Production ONNX (`encoder.onnx` `1917.44 KB` + `decoder.onnx` `2750.49 KB` + `vocab.json` -> `packages/core/models/hg020-gen-encoder.onnx`, `hg020-gen-decoder.onnx`, `hg020-gen-vocab.json`)
+6. **`phase6_generative_fixer/`** (`hg020-gen-encoder.onnx` + `hg020-gen-decoder.onnx`) — Generative Offline **RoPE** Pointer-Generator Seq2Seq Code-Fixer Transformer (`1,624,961` params, `CodeBpeTokenizer` 343-vocab Syntax-BPE + UTF-8 byte fallback, 2-layer `RoPE` Encoder + 2-layer Cross-Attention Causal Decoder):
+   - Trained & evaluated on disjoint identifier pools across 14 security fix families (`5,939` train / `1,149` val / `1,167` held-out test, **`98.63%` (`1,151/1,167`) exact character-for-character match** on unseen variable names, `8/8` zero-shot unseen probes exact)
+   - Production ONNX (`encoder.onnx` `2851.69 KB` + `decoder.onnx` `3877.09 KB` + `vocab.json` -> `packages/core/models/hg020-gen-encoder.onnx`, `hg020-gen-decoder.onnx`, `hg020-gen-vocab.json`)
 
 ## Running
 

@@ -334,10 +334,10 @@ export async function generateCodeFix(
     await getMlSessions(modelsDirOverride);
 
   const results: CodeGenerationResult[] = [];
-  const maxSteps = 72;
+  const maxSteps = 96;
 
   for (const prompt of prompts) {
-    const srcIds = bpeTokenizer.encode(prompt, 96, false);
+    const srcIds = bpeTokenizer.encode(prompt, 128, false);
     if (srcIds.length === 0) {
       results.push({ generatedCode: "", confidence: 0, tokenCount: 0 });
       continue;

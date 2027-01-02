@@ -31,6 +31,9 @@ class CodeBpeTokenizer:
             [BYTE_OFFSET + b for b in t.encode("utf-8", errors="replace")]
             for t in texts
         ]
+        id_bytes: dict[int, bytes] = {
+            BYTE_OFFSET + b: bytes([b]) for b in range(256)
+        }
         merges: list[tuple[int, int]] = []
         for step in range(num_merges):
             counts: Counter[tuple[int, int]] = Counter()
@@ -39,10 +42,21 @@ class CodeBpeTokenizer:
                     counts[(seq[i], seq[i + 1])] += 1
             if not counts:
                 break
-            best_pair, best_freq = counts.most_common(1)[0]
-            if best_freq < 8:
+            best_pair: tuple[int, int] | None = None
+            best_freq = 0
+            for pair, freq in counts.most_common():
+                if freq < 12:
+                    break
+                cand = id_bytes[pair[0]] + id_bytes[pair[1]]
+                if all((48 <= c <= 57 or 65 <= c <= 90 or 97 <= c <= 122 or c == 95) for c in cand):
+                    continue
+                best_pair = pair
+                best_freq = freq
+                break
+            if best_pair is None or best_freq < 12:
                 break
             new_id = BASE_VOCAB_SIZE + step
+            id_bytes[new_id] = id_bytes[best_pair[0]] + id_bytes[best_pair[1]]
             merges.append(best_pair)
             a, b = best_pair
             new_seqs: list[list[int]] = []

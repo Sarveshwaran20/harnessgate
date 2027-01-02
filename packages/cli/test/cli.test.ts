@@ -145,12 +145,12 @@ describe("sentinelx CLI", () => {
   it("renders ASCII logo banner by default and honors --no-banner, --no-color, and doctor command", async () => {
     const withBanner = await captureCli(["--help"]);
     expect(withBanner.code).toBe(0);
-    expect(withBanner.stdout).toContain("Offline AI code & config scanner");
+    expect(withBanner.stdout).toContain("Offline security & AI fixer");
     expect(withBanner.stdout).toContain("sentinelx doctor");
 
     const noBanner = await captureCli(["scan", path.join(FIXTURES_DIR, "benign-monorepo"), "--no-banner", "--no-color"]);
     expect(noBanner.code).toBe(0);
-    expect(noBanner.stdout).not.toContain("Offline AI code & config scanner");
+    expect(noBanner.stdout).not.toContain("Offline security & AI fixer");
     expect(noBanner.stdout).toContain("Scanned Files (8)");
     expect(noBanner.stdout).toContain("CLAUDE.md");
     expect(noBanner.stdout).toContain("+-- Summary");
@@ -183,7 +183,7 @@ describe("sentinelx CLI", () => {
     });
     expect(code).toBe(0);
     const joined = stdout.join("\n");
-    expect(joined).toContain("Interactive Menu");
+    expect(joined).toContain("Scan folder");
     expect(joined).toContain("Scanned Files (8)");
     expect(joined).toContain("Summary: scanned 8 file(s)");
   });
@@ -322,7 +322,7 @@ describe("sentinelx CLI", () => {
     const plainTheme = createTheme(true);
     const out: string[] = [];
     await animateLogoReveal("0.1.0", plainTheme, (line) => out.push(line), false);
-    expect(out.join("\n")).toContain("SENTINELX");
+    expect(out.join("\n")).toContain("Offline security & AI fixer");
 
     const scanRes = await runWithAsciiAnimation(
       false,

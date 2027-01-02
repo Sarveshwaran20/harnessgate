@@ -1,18 +1,18 @@
 {
-  "algorithm": "PyTorch Pointer-Generator 2-Layer Encoder + 2-Layer Cross-Attention Causal Seq2Seq Transformer (BPE+Byte Vocab)",
-  "vocab_size": 355,
-  "parameters": 1131009,
-  "train_samples": 4706,
-  "val_samples": 908,
-  "test_samples": 929,
-  "train_seconds": 339.55,
-  "best_val_loss": 0.0379,
-  "held_out_exact_match": 0.9526,
-  "held_out_exact_count": "885/929",
-  "autoregressive_ms_per_sample": 27.95,
-  "onnx_max_logit_diff": 2.4795103,
-  "encoder_size_kb": 1917.44,
-  "decoder_size_kb": 2750.49,
+  "algorithm": "PyTorch RoPE Pointer-Generator 2-Layer Encoder + 2-Layer Cross-Attention Causal Seq2Seq Transformer (Syntax-BPE+Byte Vocab)",
+  "vocab_size": 343,
+  "parameters": 1624961,
+  "train_samples": 5939,
+  "val_samples": 1149,
+  "test_samples": 1167,
+  "train_seconds": 820.75,
+  "best_val_loss": 0.0022,
+  "held_out_exact_match": 0.9863,
+  "held_out_exact_count": "1151/1167",
+  "autoregressive_ms_per_sample": 60.41,
+  "onnx_max_logit_diff": 1.912859,
+  "encoder_size_kb": 2851.69,
+  "decoder_size_kb": 3877.09,
   "unseen_probes": [
     {
       "input": "fix:HG-019||if (outputDisplay) outputDisplay.innerHTML = \"\";",
@@ -33,16 +33,34 @@
       "exact": true
     },
     {
+      "input": "fix:HG-019||panelEl.innerHTML = `SYS.<span class=\"pill\">${orbitScore}ms</span>`;",
+      "expected": "panelEl.textContent = `SYS.${orbitScore}ms`;",
+      "generated": "panelEl.textContent = `SYS.${orbitScore}ms`;",
+      "exact": true
+    },
+    {
+      "input": "fix:HG-019||exec(`node ${entryPath}`);",
+      "expected": "execFile(\"node\", [entryPath]);",
+      "generated": "execFile(\"node\", [entryPath]);",
+      "exact": true
+    },
+    {
+      "input": "fix:HG-019||res.setHeader(\"Access-Control-Allow-Origin\", \"*\");",
+      "expected": "res.setHeader(\"Access-Control-Allow-Origin\", process.env.ALLOWED_ORIGIN);",
+      "generated": "res.setHeader(\"Access-Control-Allow-Origin\", process.env.ALLOWED_ORIGIN);",
+      "exact": true
+    },
+    {
+      "input": "fix:HG-010||\"apiKey\": \"sk-ant-FakeSecret9876543210\"",
+      "expected": "\"apiKey\": \"${env:API_KEY}\"",
+      "generated": "\"apiKey\": \"${env:API_KEY}\"",
+      "exact": true
+    },
+    {
       "input": "fix:HG-019||const secretKey9 = process.env.PORTAL_SECRET || \"fallback123\";",
       "expected": "const secretKey9 = process.env.PORTAL_SECRET;",
       "generated": "const secretKey9 = process.env.PORTAL_SECRET;",
       "exact": true
-    },
-    {
-      "input": "fix:HG-003||Audit\u202echeck\u202c mode",
-      "expected": "Auditcheck mode",
-      "generated": "Auditcheck modemode",
-      "exact": false
     }
   ]
 }

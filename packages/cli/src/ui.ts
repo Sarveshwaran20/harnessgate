@@ -99,43 +99,58 @@ export function createTheme(noColor: boolean): AnsiTheme {
   };
 }
 
+export interface MenuEntry {
+  key: string;
+  label: string;
+  hint?: string | undefined;
+}
+
+export function renderCleanMenu(
+  heading: string,
+  entries: readonly MenuEntry[],
+  theme: AnsiTheme,
+): string {
+  const lines: string[] = [];
+  lines.push(theme.enabled ? `  ${theme.whiteBold}${heading}${theme.reset}` : `  ${heading}`);
+  lines.push("");
+  for (const entry of entries) {
+    const paddedLabel = entry.label.padEnd(20);
+    const keyPart = theme.enabled
+      ? `${theme.cyan}${theme.bold}${entry.key.padStart(2)}${theme.reset}`
+      : entry.key.padStart(2);
+    const labelPart = theme.enabled
+      ? `${theme.whiteBold}${paddedLabel}${theme.reset}`
+      : paddedLabel;
+    const hintPart = entry.hint
+      ? theme.enabled
+        ? `  ${theme.gray}${entry.hint}${theme.reset}`
+        : `  ${entry.hint}`
+      : "";
+    lines.push(`  ${keyPart}  ${labelPart}${hintPart}`);
+  }
+  return lines.join("\n");
+}
+
 export function renderLogoBanner(version: string, theme: AnsiTheme): string {
-  const innerWidth = 70;
-  const boxLine = (content: string) => `│ ${content.padEnd(innerWidth)} │`;
-  const banner = [
-    { text: `╭── SENTINELX ${"─".repeat(innerWidth - 11)}╮`, kind: "frame" },
-    { text: boxLine("███████╗███████╗███╗   ██╗████████╗██╗███╗   ██╗███████╗██╗      ▄███▄"), kind: "g1" },
-    { text: boxLine("██╔════╝██╔════╝████╗  ██║╚══██╔══╝██║████╗  ██║██╔════╝██║      █▀◈▀█"), kind: "g1" },
-    { text: boxLine("███████╗█████╗  ██╔██╗ ██║   ██║   ██║██╔██╗ ██║█████╗  ██║      █─╬─█"), kind: "g2" },
-    { text: boxLine("╚════██║██╔══╝  ██║╚██╗██║   ██║   ██║██║╚██╗██║██╔══╝  ██║      ▀▄█▄▀"), kind: "g3" },
-    { text: boxLine("███████║███████╗██║ ╚████║   ██║   ██║██║ ╚████║███████╗███████╗  ▀█▀ "), kind: "g3" },
-    { text: boxLine("╚══════╝╚══════╝╚═╝  ╚═══╝   ╚═╝   ╚═╝╚═╝  ╚═══╝╚══════╝╚══════╝   ▼  "), kind: "g4" },
-    { text: boxLine("██╗  ██╗   Offline AI code & config scanner"), kind: "g4" },
-    { text: boxLine("╚██╗██╔╝   19 static + local ONNX ML checks"), kind: "g5" },
-    { text: boxLine(" ╚███╔╝    Zero network · Safe undo · Live watch"), kind: "g5" },
-    { text: boxLine(` ██╔██╗    Version ${version}`), kind: "g6" },
-    { text: boxLine("██╔╝ ██╗"), kind: "g6" },
-    { text: boxLine("╚═╝  ╚═╝"), kind: "g6" },
-    { text: `╰──${"─".repeat(innerWidth)}╯`, kind: "frame" },
+  const raw = [
+    "  ╔═╗┌─┐┌┐┌┌┬┐┬┌┐┌┌─┐┬  ╲ ╱",
+    `  ╚═╗├┤ │││ │ ││││├┤ │   ╳   v${version}`,
+    "  ╚═╝└─┘┘└┘ ┴ ┴┘└┘└─┘┴─┘╱ ╲",
+    "  ─────────────────────────────",
+    "  Offline security & AI fixer",
   ] as const;
 
   if (!theme.enabled) {
-    return banner.map((row) => row.text).join("\n");
+    return raw.join("\n");
   }
 
-  const colorMap: Record<string, string> = {
-    frame: `${theme.cyan}${theme.bold}`,
-    g1: `${theme.cyan}${theme.bold}`,
-    g2: `${theme.aqua}${theme.bold}`,
-    g3: `${theme.blue}${theme.bold}`,
-    g4: `${theme.purple}${theme.bold}`,
-    g5: `${theme.magenta}${theme.bold}`,
-    g6: `${theme.whiteBold}`,
-  };
-
-  return banner
-    .map((row) => `${colorMap[row.kind]}${row.text}${theme.reset}`)
-    .join("\n");
+  return [
+    `${theme.cyan}${theme.bold}  ╔═╗┌─┐┌┐┌┌┬┐┬┌┐┌┌─┐┬  ${theme.magenta}╲ ╱${theme.reset}`,
+    `${theme.aqua}${theme.bold}  ╚═╗├┤ │││ │ ││││├┤ │  ${theme.purple} ╳ ${theme.reset}  ${theme.gray}v${version}${theme.reset}`,
+    `${theme.blue}${theme.bold}  ╚═╝└─┘┘└┘ ┴ ┴┘└┘└─┘┴─┘${theme.cyan}╱ ╲${theme.reset}`,
+    `${theme.gray}  ─────────────────────────────${theme.reset}`,
+    `${theme.whiteBold}  Offline security & AI fixer${theme.reset}`,
+  ].join("\n");
 }
 
 export function formatSeverityBadge(severity: Severity, theme: AnsiTheme): string {

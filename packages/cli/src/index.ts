@@ -43,12 +43,14 @@ export {
   getTerminalBoxWidth,
   renderBar,
   renderBoxSection,
+  renderCleanMenu,
   renderLogoBanner,
   runWithAsciiAnimation,
   stripAnsi,
   visibleLength,
   type AnimationPreset,
   type AnsiTheme,
+  type MenuEntry,
 } from "./ui.js";
 
 const isDirectExecution =
