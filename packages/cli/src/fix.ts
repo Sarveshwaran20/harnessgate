@@ -67,7 +67,7 @@ interface RegexPatchRule {
   ruleId: string;
   description: string;
   pattern: RegExp;
-  replacement: string | ((...args: string[]) => string);
+  replacement: string;
 }
 
 const REGEX_FIXES: readonly RegexPatchRule[] = [
@@ -170,28 +170,32 @@ export function planSafeFixes(
 
     for (const rule of REGEX_FIXES) {
       rule.pattern.lastIndex = 0;
-      const firstMatch = rule.pattern.exec(currentText);
-      if (!firstMatch) continue;
-      const lineNo = findMatchLine(currentText, firstMatch.index);
-      const beforeSnippet = currentText.split(/\r?\n/)[lineNo - 1]?.trim() ?? firstMatch[0];
+      const matches = Array.from(currentText.matchAll(rule.pattern));
+      if (matches.length === 0) continue;
 
-      rule.pattern.lastIndex = 0;
-      const nextText =
-        typeof rule.replacement === "string"
-          ? currentText.replace(rule.pattern, rule.replacement)
-          : currentText.replace(rule.pattern, rule.replacement);
-      if (nextText !== currentText) {
+      const prevText = currentText;
+      const beforeLines = prevText.split(/\r?\n/);
+      const nextText = prevText.replace(rule.pattern, rule.replacement);
+      if (nextText !== prevText) {
         currentText = nextText;
         fileChanged = true;
-        const afterSnippet = currentText.split(/\r?\n/)[lineNo - 1]?.trim() ?? "";
-        edits.push({
-          ruleId: rule.ruleId,
-          relativePath: file.relativePath,
-          description: rule.description,
-          line: lineNo,
-          before: sanitizeText(beforeSnippet),
-          after: sanitizeText(afterSnippet),
-        });
+        const afterLines = currentText.split(/\r?\n/);
+        const seenLines = new Set<number>();
+        for (const m of matches) {
+          const lineNo = findMatchLine(prevText, m.index ?? 0);
+          if (seenLines.has(lineNo)) continue;
+          seenLines.add(lineNo);
+          const beforeSnippet = beforeLines[lineNo - 1]?.trim() ?? m[0];
+          const afterSnippet = afterLines[lineNo - 1]?.trim() ?? "";
+          edits.push({
+            ruleId: rule.ruleId,
+            relativePath: file.relativePath,
+            description: rule.description,
+            line: lineNo,
+            before: sanitizeText(beforeSnippet),
+            after: sanitizeText(afterSnippet),
+          });
+        }
       }
     }
 
