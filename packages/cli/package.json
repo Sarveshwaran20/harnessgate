@@ -1,7 +1,7 @@
 {
-  "name": "@harnessgate/cli",
+  "name": "@sentinelx/cli",
   "version": "0.1.0",
-  "description": "CLI tool for HarnessGate offline static + ONNX ML security scanner for AI coding-agent config files",
+  "description": "SentinelX CLI: offline static + ONNX ML security scanner & AI code fixer",
   "repository": {
     "type": "git",
     "url": "https://github.com/Sarveshwaran20/harnessgate.git"
@@ -23,7 +23,7 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "harnessgate": "./dist/index.js"
+    "sentinelx": "./dist/index.js"
   },
   "files": [
     "dist"
@@ -34,7 +34,7 @@
     "test": "tsc -p tsconfig.build.json && vitest run"
   },
   "dependencies": {
-    "@harnessgate/core": "workspace:*"
+    "@sentinelx/core": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "22.20.8",

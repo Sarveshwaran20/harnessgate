@@ -6,7 +6,7 @@ import {
   isDangerousUnicodeCodePoint,
   isWithinRoot,
   sanitizeText,
-} from "@harnessgate/core";
+} from "@sentinelx/core";
 
 export interface PlannedFixEdit {
   ruleId: string;
@@ -215,7 +215,7 @@ export function planSafeFixes(
       const additions = [".env", ".env.local"].filter((entry) => !ignoreLines.has(entry));
       if (additions.length > 0) {
         const prefix = existingIgnore.length > 0 && !existingIgnore.endsWith("\n") ? "\n" : "";
-        const nextIgnore = `${existingIgnore}${prefix}# Added by HarnessGate fix\n${additions.join("\n")}\n`;
+        const nextIgnore = `${existingIgnore}${prefix}# Added by SentinelX fix\n${additions.join("\n")}\n`;
         updatedFileContents.set(".gitignore", nextIgnore);
         edits.push({
           ruleId: "HG-019",

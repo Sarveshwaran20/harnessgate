@@ -1,4 +1,4 @@
-import type { Severity } from "@harnessgate/core";
+import type { Severity } from "@sentinelx/core";
 
 export interface AnsiTheme {
   enabled: boolean;
@@ -103,18 +103,19 @@ export function renderLogoBanner(version: string, theme: AnsiTheme): string {
   const innerWidth = 70;
   const boxLine = (content: string) => `│ ${content.padEnd(innerWidth)} │`;
   const banner = [
-    { text: `╭── HARNESSGATE ${"─".repeat(innerWidth - 13)}╮`, kind: "frame" },
-    { text: boxLine("██╗  ██╗ █████╗ ██████╗ ███╗   ██╗███████╗███████╗███████╗    /\\    "), kind: "g1" },
-    { text: boxLine("██║  ██║██╔══██╗██╔══██╗████╗  ██║██╔════╝██╔════╝██╔════╝   /◈ \\   "), kind: "g1" },
-    { text: boxLine("███████║███████║██████╔╝██╔██╗ ██║█████╗  ███████╗███████╗  │ HG │  "), kind: "g2" },
-    { text: boxLine("██╔══██║██╔══██║██╔══██╗██║╚██╗██║██╔══╝  ╚════██║╚════██║   \\  /   "), kind: "g3" },
-    { text: boxLine("██║  ██║██║  ██║██║  ██║██║ ╚████║███████╗███████║███████║    \\/    "), kind: "g3" },
-    { text: boxLine("╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═══╝╚══════╝╚══════╝╚══════╝          "), kind: "g4" },
-    { text: boxLine(" ██████╗  █████╗ ████████╗███████╗   Offline code & config scanner"), kind: "g4" },
-    { text: boxLine("██╔════╝ ██╔══██╗╚══██╔══╝██╔════╝   19 checks, offline AI models"), kind: "g5" },
-    { text: boxLine(`██║  ███╗███████║   ██║   █████╗     Version ${version}`), kind: "g5" },
-    { text: boxLine("██║   ██║██╔══██║   ██║   ██╔══╝     Runs locally, no network"), kind: "g6" },
-    { text: boxLine("╚██████╔╝██║  ██║   ██║   ███████╗"), kind: "g6" },
+    { text: `╭── SENTINELX ${"─".repeat(innerWidth - 11)}╮`, kind: "frame" },
+    { text: boxLine("███████╗███████╗███╗   ██╗████████╗██╗███╗   ██╗███████╗██╗        /\\ "), kind: "g1" },
+    { text: boxLine("██╔════╝██╔════╝████╗  ██║╚══██╔══╝██║████╗  ██║██╔════╝██║       /◈ \\"), kind: "g1" },
+    { text: boxLine("███████╗█████╗  ██╔██╗ ██║   ██║   ██║██╔██╗ ██║█████╗  ██║     │ SX │"), kind: "g2" },
+    { text: boxLine("╚════██║██╔══╝  ██║╚██╗██║   ██║   ██║██║╚██╗██║██╔══╝  ██║      \\  / "), kind: "g3" },
+    { text: boxLine("███████║███████╗██║ ╚████║   ██║   ██║██║ ╚████║███████╗███████╗  \\/  "), kind: "g3" },
+    { text: boxLine("╚══════╝╚══════╝╚═╝  ╚═══╝   ╚═╝   ╚═╝╚═╝  ╚═══╝╚══════╝╚══════╝      "), kind: "g4" },
+    { text: boxLine("██╗  ██╗   Offline AI code & config scanner"), kind: "g4" },
+    { text: boxLine("╚██╗██╔╝   19 static + local ONNX ML checks"), kind: "g5" },
+    { text: boxLine(" ╚███╔╝    Zero network · Safe undo · Live watch"), kind: "g5" },
+    { text: boxLine(` ██╔██╗    Version ${version}`), kind: "g6" },
+    { text: boxLine("██╔╝ ██╗"), kind: "g6" },
+    { text: boxLine("╚═╝  ╚═╝"), kind: "g6" },
     { text: `╰──${"─".repeat(innerWidth)}╯`, kind: "frame" },
   ] as const;
 

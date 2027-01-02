@@ -1,32 +1,34 @@
-# HarnessGate CLI
+# SentinelX CLI
 
 ```text
-  ╭── HARNESSGATE ─────────────────────────────────────────────────────────────╮
-  │  ██╗  ██╗ █████╗ ██████╗ ███╗   ██╗███████╗███████╗███████╗    /\          │
-  │  ██║  ██║██╔══██╗██╔══██╗████╗  ██║██╔════╝██╔════╝██╔════╝   /◈ \         │
-  │  ███████║███████║██████╔╝██╔██╗ ██║█████╗  ███████╗███████╗  │ HG │        │
-  │  ██╔══██║██╔══██║██╔══██╗██║╚██╗██║██╔══╝  ╚════██║╚════██║   \  /         │
-  │  ██║  ██║██║  ██║██║  ██║██║ ╚████║███████╗███████║███████║    \/          │
-  │  ╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═══╝╚══════╝╚══════╝╚══════╝                │
-  │   ██████╗  █████╗ ████████╗███████╗    Offline code & config scanner       │
-  │  ██╔════╝ ██╔══██╗╚══██╔══╝██╔════╝    19 checks · 5 local ML models       │
-  │  ██║  ███╗███████║   ██║   █████╗      Version 0.1.0                       │
-  │  ██║   ██║██╔══██║   ██║   ██╔══╝      Runs locally, no network calls      │
-  │  ╚██████╔╝██║  ██║   ██║   ███████╗                                        │
-  ╰────────────────────────────────────────────────────────────────────────────╯
+╭── SENTINELX ───────────────────────────────────────────────────────────╮
+│ ███████╗███████╗███╗   ██╗████████╗██╗███╗   ██╗███████╗██╗        /\  │
+│ ██╔════╝██╔════╝████╗  ██║╚══██╔══╝██║████╗  ██║██╔════╝██║       /◈ \ │
+│ ███████╗█████╗  ██╔██╗ ██║   ██║   ██║██╔██╗ ██║█████╗  ██║     │ SX │ │
+│ ╚════██║██╔══╝  ██║╚██╗██║   ██║   ██║██║╚██╗██║██╔══╝  ██║      \  /  │
+│ ███████║███████╗██║ ╚████║   ██║   ██║██║ ╚████║███████╗███████╗  \/   │
+│ ╚══════╝╚══════╝╚═╝  ╚═══╝   ╚═╝   ╚═╝╚═╝  ╚═══╝╚══════╝╚══════╝       │
+│ ██╗  ██╗   Offline AI code & config scanner                            │
+│ ╚██╗██╔╝   19 static + local ONNX ML checks                            │
+│  ╚███╔╝    Zero network · Safe undo · Live watch                       │
+│  ██╔██╗    Version 0.1.0                                               │
+│ ██╔╝ ██╗                                                               │
+│ ╚═╝  ╚═╝                                                               │
+╰────────────────────────────────────────────────────────────────────────╯
 ```
 
-**HarnessGate** is a strictly offline, deterministic + ONNX ML security scanner CLI for AI coding-agent configuration files across **Claude Code**, **Codex**, **Cursor**, **GitHub Copilot**, **OpenCode**, and **Gemini CLI**, emitting terminal reports, JSON, and **SARIF 2.1.0**.
+**SentinelX** is a strictly offline, deterministic + ONNX ML security scanner, AI code-fixer, and live file watchdog CLI for AI coding-agent configuration files and vibe-coded repositories.
 
 ## Security & Design Principles
 
 - **100% offline & deterministic**: zero network calls, zero LLM API calls, zero telemetry, zero logins.
 - **Plain-text only**: never `eval`, `import`, `require`, or spawn anything from scanned repository files or workspace `node_modules`.
-- **Containment & bounds**: `fs.realpath` containment blocks symlink and Windows junction escapes; `2 MiB` default per-file cap; `.git` and `node_modules` excluded.
-- **Untrusted suppressions stay visible**: `harnessgate-disable-next-line HG-XXX` marks findings as `suppressed` without hiding them from CLI results or SARIF. Use `--no-inline-suppressions` in CI to ignore inline comments completely.
-- **Sanitized output**: secrets are redacted and control/bidirectional Unicode characters are escaped across CLI tables, JSON, and SARIF.
+- **Containment & bounds**: `fs.realpath` containment blocks symlink and Windows junction escapes; `2 MiB` default per-file cap; `.git`, `node_modules`, and `.sentinelx` excluded.
+- **Untrusted suppressions stay visible**: `sentinelx-disable-next-line HG-XXX` (and legacy `harnessgate-disable-next-line`) marks findings as `suppressed` without hiding them from CLI results or SARIF. Use `--no-inline-suppressions` in CI to ignore inline comments completely.
+- **Reversible AI fixes**: `sentinelx fix` generates replacement patches offline with a Pointer-Generator Seq2Seq ONNX Transformer, asks `[y/n/a/q]` permission before editing, saves snapshots in `.sentinelx/backups/` for `sentinelx undo`, and verifies with a live re-scan.
+- **Sanitized output**: secrets are redacted and control/bidirectional Unicode characters are escaped across CLI tables, JSON, SARIF, HTML, and Markdown reports.
 
-## Rules (`HG-001` – `HG-018`)
+## Rules (`HG-001` – `HG-019`)
 
 | Rule | Category | Severity | Description |
 |---|---|---|---|
@@ -53,19 +55,22 @@
 ## CLI Usage
 
 ```bash
-harnessgate                             # Interactive CLI wizard (in terminal)
-harnessgate interactive                 # Explicit interactive CLI wizard
-harnessgate scan [path] [options]       # Scan AI configs & vibe-coded repos
-harnessgate fix [path] [--apply]        # Preview or auto-fix unsafe configs, Unicode & .gitignore
-harnessgate guard <install|status|uninstall> [path]
-                                        # Install git pre-commit guard blocking risky commits
-harnessgate rules [--format table|json] [--id <RULE_ID>]
-harnessgate doctor [--format table|json]
+sentinelx                             # Interactive CLI menu (in terminal)
+sentinelx interactive                 # Explicit interactive CLI menu
+sentinelx scan [path] [options]       # Scan AI configs & vibe-coded repos
+sentinelx fix [path] [--apply]        # Preview or AI-fix issues (saves undo snapshot)
+sentinelx undo [path]                 # Roll back the latest AI fix backup
+sentinelx watch [path] [--deep]       # Live file-watcher security watchdog
+sentinelx guard <install|status|uninstall> [path]
+                                      # Manage git pre-commit guard blocking risky commits
+sentinelx rules [--format table|json] [--id <RULE_ID>]
+sentinelx doctor [--format table|json]
 ```
 
 Options:
 - `--deep`, `--vibe` (scan `.env*`, `.cursorrules`, `package.json`, CI workflows & source code; also auto-enabled when no `CLAUDE.md`/`AGENTS.md`/`.mcp.json` exist)
-- `--format table|json|sarif` (default: `table`)
+- `--format table|json|sarif|html|md` (default: `table`)
+- `--out <file>` (write report or scan output directly to disk)
 - `--min-severity info|low|medium|high|critical`
 - `--fail-on info|low|medium|high|critical|none` (default: `high`)
 - `--ignore-rule <ID>` (repeatable)
@@ -80,7 +85,7 @@ Exit codes: `0` clean, `1` threshold met, `2` bad flag, unreadable path, or fata
 ## Example GitHub Actions Workflow (SARIF Upload)
 
 ```yaml
-name: HarnessGate Scan
+name: SentinelX Scan
 
 on:
   pull_request:
@@ -92,7 +97,7 @@ permissions:
   security-events: write
 
 jobs:
-  harnessgate:
+  sentinelx:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -103,26 +108,26 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Run HarnessGate SARIF scan
-        run: npx --yes @harnessgate/cli@0.1.0 scan . --format sarif --no-inline-suppressions --fail-on none > harnessgate.sarif
+      - name: Run SentinelX SARIF scan
+        run: npx --yes @sentinelx/cli@0.1.0 scan . --format sarif --no-inline-suppressions --fail-on none > sentinelx.sarif
 
       - name: Upload SARIF to GitHub Code Scanning
         uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063 # v3
         with:
-          sarif_file: harnessgate.sarif
+          sarif_file: sentinelx.sarif
 ```
 
 ## Quick Start (1–2 Commands)
 
 ```bash
-# 1. Start the interactive CLI prompt (asks which repo/folder to scan)
+# 1. Start the interactive CLI menu
 pnpm start
 
 # 2. Or build, test, run doctor, list rules, and smoke-scan in one command
 pnpm all
 ```
 
-Optional global install so `harnessgate` runs directly from anywhere:
+Optional global install so `sentinelx` runs directly from anywhere:
 
 ```bash
 pnpm build && npm install -g ./packages/cli

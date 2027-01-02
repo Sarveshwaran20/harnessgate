@@ -26,7 +26,7 @@ async function captureCli(argv: string[]) {
   return { code, stdout: stdout.join("\n"), stderr: stderr.join("\n") };
 }
 
-describe("harnessgate CLI", () => {
+describe("sentinelx CLI", () => {
   it("exits 0 on benign-monorepo and outputs valid json and sarif", async () => {
     const target = path.join(FIXTURES_DIR, "benign-monorepo");
 
@@ -124,7 +124,7 @@ describe("harnessgate CLI", () => {
     expect(badRun.code).toBe(2);
   });
 
-  it("lists all HG-001..HG-018 rules cleanly via `harnessgate rules`", async () => {
+  it("lists all HG-001..HG-018 rules cleanly via `sentinelx rules`", async () => {
     const table = await captureCli(["rules"]);
     expect(table.code).toBe(0);
     expect(table.stdout).toContain("HG-001");
@@ -145,12 +145,12 @@ describe("harnessgate CLI", () => {
   it("renders ASCII logo banner by default and honors --no-banner, --no-color, and doctor command", async () => {
     const withBanner = await captureCli(["--help"]);
     expect(withBanner.code).toBe(0);
-    expect(withBanner.stdout).toContain("Offline code & config scanner");
-    expect(withBanner.stdout).toContain("harnessgate doctor");
+    expect(withBanner.stdout).toContain("Offline AI code & config scanner");
+    expect(withBanner.stdout).toContain("sentinelx doctor");
 
     const noBanner = await captureCli(["scan", path.join(FIXTURES_DIR, "benign-monorepo"), "--no-banner", "--no-color"]);
     expect(noBanner.code).toBe(0);
-    expect(noBanner.stdout).not.toContain("Offline code & config scanner");
+    expect(noBanner.stdout).not.toContain("Offline AI code & config scanner");
     expect(noBanner.stdout).toContain("Scanned Files (8)");
     expect(noBanner.stdout).toContain("CLAUDE.md");
     expect(noBanner.stdout).toContain("+-- Summary");
@@ -158,7 +158,7 @@ describe("harnessgate CLI", () => {
 
     const docTable = await captureCli(["doctor", "--no-color"]);
     expect(docTable.code).toBe(0);
-    expect(docTable.stdout).toContain("HarnessGate Doctor");
+    expect(docTable.stdout).toContain("SentinelX Doctor");
     expect(docTable.stdout).toContain("7 sessions loaded");
     expect(docTable.stdout).toContain("hg020-code-fixer.onnx");
     expect(docTable.stdout).toContain("hg020-gen-encoder.onnx");
@@ -206,7 +206,7 @@ describe("harnessgate CLI", () => {
     expect(res.stdout).toContain(".env");
   });
 
-  it("previews and applies safe hardening fixes via `harnessgate fix`", async () => {
+  it("previews and applies safe hardening fixes via `sentinelx fix`", async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hg-fix-"));
     tempDirs.push(tmp);
     fs.mkdirSync(path.join(tmp, ".claude"), { recursive: true });
@@ -285,7 +285,7 @@ describe("harnessgate CLI", () => {
 
     const inst = await captureCli(["guard", "install", tmp, "--no-banner", "--no-color"]);
     expect(inst.code).toBe(0);
-    expect(inst.stdout).toContain("Installed HarnessGate pre-commit guard");
+    expect(inst.stdout).toContain("Installed SentinelX pre-commit guard");
 
     const status = await captureCli(["guard", "status", tmp, "--no-banner", "--no-color"]);
     expect(status.code).toBe(0);
@@ -293,7 +293,7 @@ describe("harnessgate CLI", () => {
 
     const uninst = await captureCli(["guard", "uninstall", tmp, "--no-banner", "--no-color"]);
     expect(uninst.code).toBe(0);
-    expect(uninst.stdout).toContain("Removed HarnessGate guard");
+    expect(uninst.stdout).toContain("Removed SentinelX guard");
     expect(fs.existsSync(path.join(tmp, ".git", "hooks", "pre-commit"))).toBe(false);
   });
 
@@ -322,7 +322,7 @@ describe("harnessgate CLI", () => {
     const plainTheme = createTheme(true);
     const out: string[] = [];
     await animateLogoReveal("0.1.0", plainTheme, (line) => out.push(line), false);
-    expect(out.join("\n")).toContain("HARNESSGATE");
+    expect(out.join("\n")).toContain("SENTINELX");
 
     const scanRes = await runWithAsciiAnimation(
       false,
@@ -385,7 +385,7 @@ describe("harnessgate CLI", () => {
     ]);
     expect(mdRun.code).toBe(0);
     const mdText = fs.readFileSync(mdOut, "utf8");
-    expect(mdText).toContain("# HarnessGate Offline Security Audit Report");
+    expect(mdText).toContain("# SentinelX Offline Security Audit Report");
     expect(mdText).toContain("HG-019");
   });
 
@@ -400,7 +400,7 @@ describe("harnessgate CLI", () => {
     expect(fixed.code).toBe(0);
     expect(fixed.stdout).toContain("Undo anytime:");
     expect(fs.readFileSync(targetFile, "utf8")).toBe('if (cardBox) cardBox.textContent = "";\n');
-    expect(fs.existsSync(path.join(tmp, ".harnessgate", "backups"))).toBe(true);
+    expect(fs.existsSync(path.join(tmp, ".sentinelx", "backups"))).toBe(true);
 
     const undone = await captureCli(["undo", tmp, "--deep", "--no-banner", "--no-color"]);
     expect(undone.code).toBe(0);
@@ -409,7 +409,7 @@ describe("harnessgate CLI", () => {
     expect(fs.readFileSync(targetFile, "utf8")).toBe(original);
   });
 
-  it("runs live security watchdog snapshot cleanly via `harnessgate watch --once`", async () => {
+  it("runs live security watchdog snapshot cleanly via `sentinelx watch --once`", async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hg-watch-"));
     tempDirs.push(tmp);
     fs.writeFileSync(path.join(tmp, "safe.js"), "export const ok = 42;\n");

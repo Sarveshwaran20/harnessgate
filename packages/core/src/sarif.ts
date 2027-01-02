@@ -346,7 +346,7 @@ export function toSarif(result: ScanResult): SarifLog {
       {
         tool: {
           driver: {
-            name: "HarnessGate",
+            name: "SentinelX",
             version: "0.1.0",
             semanticVersion: "0.1.0",
             informationUri: "https://github.com/Sarveshwaran20/harnessgate",

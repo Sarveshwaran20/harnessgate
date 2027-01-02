@@ -9,7 +9,7 @@ import {
   sanitizeText,
   type CodeFixStrategy,
   type Finding,
-} from "@harnessgate/core";
+} from "@sentinelx/core";
 
 export interface AiFixProposal {
   id: string;
@@ -351,7 +351,7 @@ export interface AiPatchBackupSnapshot {
 }
 
 function getBackupDir(rootReal: string): string {
-  return path.join(rootReal, ".harnessgate", "backups");
+  return path.join(rootReal, ".sentinelx", "backups");
 }
 
 function writeBackupSnapshot(

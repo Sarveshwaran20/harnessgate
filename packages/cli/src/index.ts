@@ -57,6 +57,8 @@ const isDirectExecution =
   process.argv[1] !== undefined &&
   (process.argv[1].endsWith("/index.js") ||
     process.argv[1].endsWith("\\index.js") ||
+    process.argv[1].endsWith("/sentinelx") ||
+    process.argv[1].endsWith("\\sentinelx") ||
     process.argv[1].endsWith("/harnessgate") ||
     process.argv[1].endsWith("\\harnessgate"));
 

@@ -1,7 +1,7 @@
 {
-  "name": "@harnessgate/core",
+  "name": "@sentinelx/core",
   "version": "0.1.0",
-  "description": "Offline deterministic static analysis engine for AI coding-agent config files",
+  "description": "SentinelX offline deterministic + ONNX ML static analysis engine",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

@@ -1,4 +1,4 @@
-import { RULE_METADATA, sanitizeText, type ScanResult, type Severity } from "@harnessgate/core";
+import { RULE_METADATA, sanitizeText, type ScanResult, type Severity } from "@sentinelx/core";
 
 function escapeHtml(text: string): string {
   return sanitizeText(text)
@@ -46,7 +46,7 @@ export function renderMarkdownReport(
   const suppressed = result.findings.filter((f) => f.suppressed);
 
   const lines: string[] = [
-    "# HarnessGate Offline Security Audit Report",
+    "# SentinelX Offline Security Audit Report",
     "",
     `- **Target:** \`${sanitizeText(targetPath)}\``,
     `- **Mode:** \`${result.scanMode ?? "harness"}\``,
@@ -168,7 +168,7 @@ export function renderHtmlReport(
 <meta charset="utf-8" />
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>HarnessGate Security Audit — ${escapeHtml(targetPath)}</title>
+<title>SentinelX Security Audit — ${escapeHtml(targetPath)}</title>
 <style>
   :root { color-scheme: dark; }
   body { margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: #0b1020; color: #e2e8f0; line-height: 1.5; }
@@ -199,7 +199,7 @@ export function renderHtmlReport(
 <div class="wrap">
   <div class="header">
     <div>
-      <h1>HARNESSGATE // Offline Security Audit</h1>
+      <h1>SENTINELX // Offline Security Audit</h1>
       <div class="meta">Target: <code>${escapeHtml(targetPath)}</code> &middot; Mode: <code>${escapeHtml(result.scanMode ?? "harness")}</code> &middot; Scanned ${result.scannedFileCount} file(s) in ${elapsedMs.toFixed(1)} ms</div>
     </div>
     <div class="score">

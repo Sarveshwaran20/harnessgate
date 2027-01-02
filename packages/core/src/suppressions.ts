@@ -9,9 +9,9 @@ export interface ParsedSuppressionDirective {
   directive: string;
 }
 
-const SLASH_COMMENT_RE = /\/\/\s*harnessgate-disable-next-line\s+([^\r\n]+)/;
-const HASH_COMMENT_RE = /^\s*#\s*harnessgate-disable-next-line\s+([^\r\n]+)/;
-const HTML_COMMENT_RE = /<!--\s*harnessgate-disable-next-line\s+(.+?)\s*-->/;
+const SLASH_COMMENT_RE = /\/\/\s*(?:sentinelx|harnessgate)-disable-next-line\s+([^\r\n]+)/;
+const HASH_COMMENT_RE = /^\s*#\s*(?:sentinelx|harnessgate)-disable-next-line\s+([^\r\n]+)/;
+const HTML_COMMENT_RE = /<!--\s*(?:sentinelx|harnessgate)-disable-next-line\s+(.+?)\s*-->/;
 const VALID_RULE_ID_RE = /^HG-\d{3}$/i;
 
 function parseRuleIdList(rawSpec: string): string[] | undefined {
@@ -35,7 +35,7 @@ function parseRuleIdList(rawSpec: string): string[] | undefined {
 }
 
 /**
- * Extracts valid `harnessgate-disable-next-line` directives from `//`, `#`, or `<!-- -->` comments.
+ * Extracts valid `sentinelx-disable-next-line` (or legacy `harnessgate-disable-next-line`) directives from `//`, `#`, or `<!-- -->` comments.
  * Malformed directives are ignored.
  */
 export function extractSuppressionDirectives(
@@ -46,7 +46,10 @@ export function extractSuppressionDirectives(
 
   for (let line = 1; line <= record.lineIndex.lineCount; line++) {
     const lineText = record.lineIndex.getLineText(line);
-    if (!lineText.includes("harnessgate-disable-next-line")) {
+    if (
+      !lineText.includes("sentinelx-disable-next-line") &&
+      !lineText.includes("harnessgate-disable-next-line")
+    ) {
       continue;
     }
 

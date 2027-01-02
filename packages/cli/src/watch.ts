@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { analyzeFilesAsync, collectFiles, sanitizeText, type ScanResult, type Severity } from "@harnessgate/core";
+import { analyzeFilesAsync, collectFiles, sanitizeText, type ScanResult, type Severity } from "@sentinelx/core";
 import { createTheme, formatSeverityBadge, renderBoxSection, renderLogoBanner } from "./ui.js";
 
 export interface WatchOptions {
@@ -14,7 +14,7 @@ export interface WatchOptions {
   signal?: AbortSignal | undefined;
 }
 
-const IGNORED_WATCH_SEGMENTS = new Set([".git", "node_modules", ".harnessgate", ".venv", "dist"]);
+const IGNORED_WATCH_SEGMENTS = new Set([".git", "node_modules", ".sentinelx", ".harnessgate", ".venv", "dist"]);
 
 function formatTimeStamp(date = new Date()): string {
   const hh = String(date.getHours()).padStart(2, "0");

@@ -114,7 +114,7 @@ export function resolveModelsDir(overrideDir?: string): string {
     }
   }
   throw new Error(
-    `Cannot locate HarnessGate ONNX models directory. Checked: ${candidates.join(", ")}`,
+    `Cannot locate SentinelX ONNX models directory. Checked: ${candidates.join(", ")}`,
   );
 }
 

@@ -1,21 +1,21 @@
 {
-  "name": "harnessgate-monorepo",
+  "name": "sentinelx-monorepo",
   "private": true,
   "version": "0.1.0",
-  "description": "HarnessGate: offline, deterministic static scanner for AI coding-agent config files",
+  "description": "SentinelX: offline static + ONNX ML security scanner & AI code fixer",
   "packageManager": "pnpm@10.34.10",
   "engines": {
     "node": ">=22.0.0"
   },
   "scripts": {
     "build": "pnpm -r build",
-    "typecheck": "pnpm --filter @harnessgate/core build && pnpm -r typecheck",
+    "typecheck": "pnpm --filter @sentinelx/core build && pnpm -r typecheck",
     "test": "pnpm -r test",
     "verify": "pnpm typecheck && pnpm build && pnpm test",
     "start": "pnpm build && node packages/cli/dist/index.js interactive",
-    "harnessgate": "node packages/cli/dist/index.js",
+    "sentinelx": "node packages/cli/dist/index.js",
     "doctor": "node packages/cli/dist/index.js doctor",
-    "all": "pnpm verify && pnpm doctor && pnpm harnessgate rules && pnpm harnessgate scan fixtures/benign-monorepo",
+    "all": "pnpm verify && pnpm doctor && pnpm sentinelx rules && pnpm sentinelx scan fixtures/benign-monorepo",
     "ml:train": "ml-experiments/.venv/bin/python ml-experiments/phase1_prompt_injection/train.py && ml-experiments/.venv/bin/python ml-experiments/phase2_command_risk/train.py && ml-experiments/.venv/bin/python ml-experiments/phase3_secret_obfuscation/train.py && ml-experiments/.venv/bin/python ml-experiments/phase4_permission_escalation/train.py"
   },
   "devDependencies": {

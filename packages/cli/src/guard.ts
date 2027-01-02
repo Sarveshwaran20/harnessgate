@@ -1,9 +1,9 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { isWithinRoot } from "@harnessgate/core";
+import { isWithinRoot } from "@sentinelx/core";
 
-const GUARD_START = "# >>> harnessgate-guard >>>";
-const GUARD_END = "# <<< harnessgate-guard <<<";
+const GUARD_START = "# >>> sentinelx-guard >>>";
+const GUARD_END = "# <<< sentinelx-guard <<<";
 
 export interface GuardStatusResult {
   gitDirFound: boolean;
@@ -59,8 +59,8 @@ export function installPreCommitGuard(
   const escapedCli = cliEntryPath.replace(/"/g, '\\"');
   const block = [
     GUARD_START,
-    "if command -v harnessgate >/dev/null 2>&1; then",
-    "  harnessgate scan . --deep --fail-on high --no-banner || exit 1",
+    "if command -v sentinelx >/dev/null 2>&1; then",
+    "  sentinelx scan . --deep --fail-on high --no-banner || exit 1",
     `elif [ -f "${escapedCli}" ]; then`,
     `  node "${escapedCli}" scan . --deep --fail-on high --no-banner || exit 1`,
     "fi",

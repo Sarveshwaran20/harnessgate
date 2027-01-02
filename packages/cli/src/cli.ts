@@ -15,7 +15,7 @@ import {
   type Finding,
   type ScanResult,
   type Severity,
-} from "@harnessgate/core";
+} from "@sentinelx/core";
 import {
   applyApprovedAiProposals,
   generateAiFixProposals,
@@ -129,28 +129,28 @@ export function getHelpText(noColor = false, noBanner = false): string {
   parts.push(
     [
       "Usage:",
-      "  harnessgate                             Launch interactive CLI menu (in terminal)",
-      "  harnessgate interactive                 Launch interactive CLI menu",
-      "  harnessgate scan [path] [options]       Scan repository configs & vibe code",
-      "  harnessgate fix [path] [--apply]        Preview or apply safe AI security fixes",
-      "  harnessgate undo [path]                 Roll back the latest AI fix backup",
-      "  harnessgate watch [path] [options]      Live file-watcher security watchdog",
-      "  harnessgate guard <install|status|uninstall> [path]",
-      "                                          Manage git pre-commit prevention hook",
-      "  harnessgate rules [options]             Inspect all static & ONNX-ML rules",
-      "  harnessgate doctor [options]            Verify runtime, ONNX models & status",
+      "  sentinelx                             Launch interactive CLI menu (in terminal)",
+      "  sentinelx interactive                 Launch interactive CLI menu",
+      "  sentinelx scan [path] [options]       Scan repository configs & vibe code",
+      "  sentinelx fix [path] [--apply]        Preview or apply safe AI security fixes",
+      "  sentinelx undo [path]                 Roll back the latest AI fix backup",
+      "  sentinelx watch [path] [options]      Live file-watcher security watchdog",
+      "  sentinelx guard <install|status|uninstall> [path]",
+      "                                        Manage git pre-commit prevention hook",
+      "  sentinelx rules [options]             Inspect all static & ONNX-ML rules",
+      "  sentinelx doctor [options]            Verify runtime, ONNX models & status",
       "",
       "Scan Options:",
-      "  --deep, --vibe                          Scan .env, package.json, CI & source code too",
-      "  --fix                                   After scanning, run AI fixer & ask to patch",
-      "  --format <table|json|sarif|html|md>     Output format (default: table)",
-      "  --out <file>                            Write report/output directly to file",
-      "  --min-severity <level>                  Display filter: info|low|medium|high|critical",
-      "  --fail-on <level|none>                  CI failure threshold (default: high)",
-      "  --ignore-rule <ID>                      Ignore rule ID (repeatable, e.g. HG-014)",
-      "  --max-file-bytes <n>                    Max file size in bytes (default: 2097152)",
-      "  --no-inline-suppressions                Ignore harnessgate-disable-next-line comments",
-      "  --no-ml                                 Disable offline ONNX ML rules (HG-015..HG-018)",
+      "  --deep, --vibe                        Scan .env, package.json, CI & source code too",
+      "  --fix                                 After scanning, run AI fixer & ask to patch",
+      "  --format <table|json|sarif|html|md>   Output format (default: table)",
+      "  --out <file>                          Write report/output directly to file",
+      "  --min-severity <level>                Display filter: info|low|medium|high|critical",
+      "  --fail-on <level|none>                CI failure threshold (default: high)",
+      "  --ignore-rule <ID>                    Ignore rule ID (repeatable, e.g. HG-014)",
+      "  --max-file-bytes <n>                  Max file size in bytes (default: 2097152)",
+      "  --no-inline-suppressions              Ignore sentinelx-disable-next-line comments",
+      "  --no-ml                               Disable offline ONNX ML rules (HG-015..HG-018)",
       "  --no-banner                             Suppress ASCII logo banner",
       "  --no-color                              Disable ANSI colors",
       "  -h, --help                              Show help",
@@ -191,7 +191,7 @@ export function parseCliArgs(argv: string[]): {
   guardOptions?: ParsedGuardOptions;
 } {
   if (argv.length === 0) {
-    throw new CliUsageError('Missing command. Run `harnessgate scan [path]`, `harnessgate interactive`, or `--help`.');
+    throw new CliUsageError('Missing command. Run `sentinelx scan [path]`, `sentinelx interactive`, or `--help`.');
   }
 
   const globalNoColor = argv.includes("--no-color");
@@ -925,7 +925,7 @@ async function runDoctor(opts: ParsedDoctorOptions, io: CliIo): Promise<number> 
     `ONNX Runtime: ${statusTag}${onnxReady ? ` (7 sessions loaded in ${loadMs.toFixed(1)} ms)` : ` (${onnxError ?? "unavailable"})`}`,
     `Models Dir:   ${modelsDir}`,
   ];
-  out.push(renderBoxSection("HarnessGate Doctor", envRows, theme));
+  out.push(renderBoxSection("SentinelX Doctor", envRows, theme));
   out.push("");
 
   const modelRows = artifacts.map((a) => {
@@ -976,7 +976,7 @@ async function runInteractiveWizard(
         "5) Start live security watchdog (watch files as you code)",
         "6) Install/check Git pre-commit guard (blocks risky commits)",
         "7) Show all 19 security rules (static + ONNX-ML)",
-        "8) Run HarnessGate doctor (check ONNX models & runtime)",
+        "8) Run SentinelX doctor (check ONNX models & runtime)",
         "9) Exit",
       ],
       theme,
@@ -1010,7 +1010,7 @@ async function runInteractiveWizard(
     case "2": {
       const target = (await ask("Enter repository/folder path to report [.]: ")).trim() || ".";
       const fmtAns = ((await ask("Report format [html/md] (default html): ")).trim().toLowerCase() || "html") === "md" ? "md" : "html";
-      const defaultOut = fmtAns === "md" ? "harnessgate-audit.md" : "harnessgate-audit.html";
+      const defaultOut = fmtAns === "md" ? "sentinelx-audit.md" : "sentinelx-audit.html";
       const outPath = (await ask(`Output file path [${defaultOut}]: `)).trim() || defaultOut;
       return runCli(
         ["scan", target, "--deep", "--format", fmtAns, "--out", outPath, "--fail-on", "none", ...flagArgs],
@@ -1188,7 +1188,7 @@ async function runAiFixWorkflow(
 
     if (interactiveTty && !aborted) {
       const reply = (
-        await ask(`Allow HarnessGate to modify ${p.relativePath}:${p.line}? [y/n/a(ll)/q(uit)]: `)
+        await ask(`Allow SentinelX to modify ${p.relativePath}:${p.line}? [y/n/a(ll)/q(uit)]: `)
       )
         .trim()
         .toLowerCase();
@@ -1244,7 +1244,7 @@ async function runAiFixWorkflow(
     `Modified files (${modifiedFiles.length}): ${modifiedFiles.join(", ")}`,
     `Before fixes:   ${beforeCount} active issue(s)`,
     `Live Re-Scan:   ${afterCount} active issue(s)  [${statusStr}]`,
-    `Undo anytime:   harnessgate undo "${fOpts.targetPath}"`,
+    `Undo anytime:   sentinelx undo "${fOpts.targetPath}"`,
   ];
   for (const rem of verified.result.findings.filter((f) => !f.suppressed).slice(0, 5)) {
     liveRows.push(`  - [${rem.ruleId}] ${rem.location.file}:${rem.location.line} -- ${sanitizeText(rem.message)}`);
@@ -1278,7 +1278,7 @@ async function runUndoWorkflow(
     io.stdout(
       renderBoxSection(
         "Patch Rollback (Undo)",
-        [`No saved HarnessGate backup found under ${sanitizeText(uOpts.targetPath)}/.harnessgate/backups.`],
+        [`No saved SentinelX backup found under ${sanitizeText(uOpts.targetPath)}/.sentinelx/backups.`],
         theme,
       ),
     );
@@ -1392,7 +1392,7 @@ export async function runCli(
             [
               res.alreadyInstalled
                 ? `Guard already installed cleanly at: ${res.hookPath}`
-                : `Installed HarnessGate pre-commit guard at: ${res.hookPath}`,
+                : `Installed SentinelX pre-commit guard at: ${res.hookPath}`,
               "Blocks commits when HIGH or CRITICAL findings (secrets, hooks, eval, TLS bypass, Trojan Unicode) are present.",
             ],
             theme,
@@ -1405,8 +1405,8 @@ export async function runCli(
             "Pre-Commit Prevention Guard",
             [
               res.removed
-                ? `Removed HarnessGate guard from: ${res.hookPath}`
-                : "No HarnessGate pre-commit guard was installed.",
+                ? `Removed SentinelX guard from: ${res.hookPath}`
+                : "No SentinelX pre-commit guard was installed.",
             ],
             theme,
           ),
@@ -1471,7 +1471,7 @@ export async function runCli(
     }
     lines.push(
       renderBoxSection(
-        `HarnessGate Rules Catalog (${enriched.length} rule${enriched.length === 1 ? "" : "s"})`,
+        `SentinelX Rules Catalog (${enriched.length} rule${enriched.length === 1 ? "" : "s"})`,
         rows,
         theme,
       ),
