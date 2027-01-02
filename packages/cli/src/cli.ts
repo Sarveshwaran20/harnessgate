@@ -16,8 +16,14 @@ import {
   type ScanResult,
   type Severity,
 } from "@harnessgate/core";
-import { applyApprovedAiProposals, generateAiFixProposals } from "./aiFixer.js";
+import {
+  applyApprovedAiProposals,
+  generateAiFixProposals,
+  undoLastAiPatch,
+} from "./aiFixer.js";
 import { getGuardStatus, installPreCommitGuard, removePreCommitGuard } from "./guard.js";
+import { renderHtmlReport, renderMarkdownReport } from "./report.js";
+import { runWatchMode, type WatchOptions } from "./watch.js";
 import {
   animateLogoReveal,
   createTheme,
@@ -32,7 +38,7 @@ import {
 
 export const CLI_VERSION = "0.1.0";
 
-export type OutputFormat = "table" | "json" | "sarif";
+export type OutputFormat = "table" | "json" | "sarif" | "html" | "md";
 export type FailOnThreshold = Severity | "none";
 
 export interface CliIo {
@@ -45,6 +51,7 @@ export interface CliIo {
 export interface ParsedScanOptions {
   targetPath: string;
   format: OutputFormat;
+  outFile?: string | undefined;
   minSeverity?: Severity | undefined;
   failOn: FailOnThreshold;
   ignoreRules: string[];
@@ -53,6 +60,14 @@ export interface ParsedScanOptions {
   disableMl: boolean;
   deep: boolean;
   withFix: boolean;
+  noBanner: boolean;
+  noColor: boolean;
+}
+
+export interface ParsedUndoOptions {
+  targetPath: string;
+  deep: boolean;
+  maxFileBytes: number;
   noBanner: boolean;
   noColor: boolean;
 }
@@ -95,7 +110,7 @@ const SEVERITY_RANK: Record<Severity, number> = {
 };
 
 const VALID_SEVERITIES = new Set<string>(["info", "low", "medium", "high", "critical"]);
-const VALID_FORMATS = new Set<string>(["table", "json", "sarif"]);
+const VALID_FORMATS = new Set<string>(["table", "json", "sarif", "html", "md"]);
 
 export class CliUsageError extends Error {
   constructor(message: string) {
@@ -117,7 +132,9 @@ export function getHelpText(noColor = false, noBanner = false): string {
       "  harnessgate                             Launch interactive CLI menu (in terminal)",
       "  harnessgate interactive                 Launch interactive CLI menu",
       "  harnessgate scan [path] [options]       Scan repository configs & vibe code",
-      "  harnessgate fix [path] [--apply]        Preview or apply safe auto-remediation fixes",
+      "  harnessgate fix [path] [--apply]        Preview or apply safe AI security fixes",
+      "  harnessgate undo [path]                 Roll back the latest AI fix backup",
+      "  harnessgate watch [path] [options]      Live file-watcher security watchdog",
       "  harnessgate guard <install|status|uninstall> [path]",
       "                                          Manage git pre-commit prevention hook",
       "  harnessgate rules [options]             Inspect all static & ONNX-ML rules",
@@ -126,7 +143,8 @@ export function getHelpText(noColor = false, noBanner = false): string {
       "Scan Options:",
       "  --deep, --vibe                          Scan .env, package.json, CI & source code too",
       "  --fix                                   After scanning, run AI fixer & ask to patch",
-      "  --format <table|json|sarif>             Output format (default: table)",
+      "  --format <table|json|sarif|html|md>     Output format (default: table)",
+      "  --out <file>                            Write report/output directly to file",
       "  --min-severity <level>                  Display filter: info|low|medium|high|critical",
       "  --fail-on <level|none>                  CI failure threshold (default: high)",
       "  --ignore-rule <ID>                      Ignore rule ID (repeatable, e.g. HG-014)",
@@ -161,13 +179,15 @@ function takeFlagValue(argv: string[], idx: number, flag: string): { value: stri
 }
 
 export function parseCliArgs(argv: string[]): {
-  action: "help" | "version" | "scan" | "rules" | "doctor" | "fix" | "guard" | "interactive";
+  action: "help" | "version" | "scan" | "rules" | "doctor" | "fix" | "undo" | "watch" | "guard" | "interactive";
   noColor?: boolean;
   noBanner?: boolean;
   options?: ParsedScanOptions;
   rulesOptions?: ParsedRulesOptions;
   doctorOptions?: ParsedDoctorOptions;
   fixOptions?: ParsedFixOptions;
+  undoOptions?: ParsedUndoOptions;
+  watchOptions?: WatchOptions;
   guardOptions?: ParsedGuardOptions;
 } {
   if (argv.length === 0) {
@@ -357,12 +377,113 @@ export function parseCliArgs(argv: string[]): {
     };
   }
 
+  if (command === "undo") {
+    let targetPath: string | undefined;
+    let deep = false;
+    let maxFileBytes = DEFAULT_MAX_FILE_BYTES;
+    let noBanner = false;
+    let noColor = false;
+    for (let i = 1; i < argv.length; i++) {
+      const arg = argv[i]!;
+      if (!arg.startsWith("-")) {
+        if (targetPath !== undefined) throw new CliUsageError(`Unexpected extra argument "${arg}".`);
+        targetPath = arg;
+        continue;
+      }
+      const flagName = arg.includes("=") ? arg.slice(0, arg.indexOf("=")) : arg;
+      switch (flagName) {
+        case "--deep":
+        case "--vibe":
+          deep = true;
+          break;
+        case "--max-file-bytes": {
+          const { value, nextIdx } = takeFlagValue(argv, i, "--max-file-bytes");
+          i = nextIdx;
+          const parsed = Number(value);
+          if (!Number.isInteger(parsed) || parsed <= 0) {
+            throw new CliUsageError(`Invalid --max-file-bytes "${value}".`);
+          }
+          maxFileBytes = parsed;
+          break;
+        }
+        case "--no-banner":
+          noBanner = true;
+          break;
+        case "--no-color":
+          noColor = true;
+          break;
+        default:
+          throw new CliUsageError(`Unknown flag "${flagName}".`);
+      }
+    }
+    return {
+      action: "undo",
+      undoOptions: { targetPath: targetPath ?? ".", deep, maxFileBytes, noBanner, noColor },
+    };
+  }
+
+  if (command === "watch") {
+    let targetPath: string | undefined;
+    let deep = false;
+    let disableMl = false;
+    let once = false;
+    let maxFileBytes = DEFAULT_MAX_FILE_BYTES;
+    let noBanner = false;
+    let noColor = false;
+    for (let i = 1; i < argv.length; i++) {
+      const arg = argv[i]!;
+      if (!arg.startsWith("-")) {
+        if (targetPath !== undefined) throw new CliUsageError(`Unexpected extra argument "${arg}".`);
+        targetPath = arg;
+        continue;
+      }
+      const flagName = arg.includes("=") ? arg.slice(0, arg.indexOf("=")) : arg;
+      switch (flagName) {
+        case "--deep":
+        case "--vibe":
+          deep = true;
+          break;
+        case "--no-ml":
+          disableMl = true;
+          break;
+        case "--once":
+          once = true;
+          break;
+        case "--max-file-bytes": {
+          const { value, nextIdx } = takeFlagValue(argv, i, "--max-file-bytes");
+          i = nextIdx;
+          const parsed = Number(value);
+          if (!Number.isInteger(parsed) || parsed <= 0) {
+            throw new CliUsageError(`Invalid --max-file-bytes "${value}".`);
+          }
+          maxFileBytes = parsed;
+          break;
+        }
+        case "--no-banner":
+          noBanner = true;
+          break;
+        case "--no-color":
+          noColor = true;
+          break;
+        default:
+          throw new CliUsageError(`Unknown flag "${flagName}".`);
+      }
+    }
+    return {
+      action: "watch",
+      watchOptions: { targetPath: targetPath ?? ".", deep, maxFileBytes, disableMl, noBanner, noColor, once },
+    };
+  }
+
   if (command !== "scan") {
-    throw new CliUsageError(`Unknown command "${command}". Expected "scan", "fix", "guard", "rules", or "doctor".`);
+    throw new CliUsageError(
+      `Unknown command "${command}". Expected "scan", "fix", "undo", "watch", "guard", "rules", or "doctor".`,
+    );
   }
 
   let targetPath: string | undefined;
   let format: OutputFormat = "table";
+  let outFile: string | undefined;
   let minSeverity: Severity | undefined;
   let failOn: FailOnThreshold = "high";
   const ignoreRules: string[] = [];
@@ -391,9 +512,19 @@ export function parseCliArgs(argv: string[]): {
         const { value, nextIdx } = takeFlagValue(argv, i, "--format");
         i = nextIdx;
         if (!VALID_FORMATS.has(value)) {
-          throw new CliUsageError(`Invalid --format "${value}". Expected table, json, or sarif.`);
+          throw new CliUsageError(`Invalid --format "${value}". Expected table, json, sarif, html, or md.`);
         }
         format = value as OutputFormat;
+        break;
+      }
+
+      case "--out": {
+        const { value, nextIdx } = takeFlagValue(argv, i, "--out");
+        i = nextIdx;
+        if (!value.trim()) {
+          throw new CliUsageError("--out requires a non-empty file path.");
+        }
+        outFile = value;
         break;
       }
 
@@ -491,6 +622,7 @@ export function parseCliArgs(argv: string[]): {
     options: {
       targetPath: targetPath ?? ".",
       format,
+      outFile,
       minSeverity,
       failOn,
       ignoreRules,
@@ -838,19 +970,20 @@ async function runInteractiveWizard(
       "Interactive Menu",
       [
         "1) Scan any folder or repository (--deep)",
-        "2) Scan built-in vulnerable test fixture (fixtures/trojan-unicode-shadow)",
-        "3) Scan built-in clean test fixture (fixtures/benign-monorepo)",
-        "4) Auto-fix safe issues (dry-run preview / apply fixes)",
-        "5) Install/check Git pre-commit guard (blocks risky commits)",
-        "6) Show all 19 security rules (static + ONNX-ML)",
-        "7) Run HarnessGate doctor (check ONNX models & runtime)",
-        "8) Exit",
+        "2) Scan & export offline HTML / Markdown audit report",
+        "3) Auto-fix safe issues (asks permission + saves undo backup)",
+        "4) Undo last AI fix rollback (restore files from backup)",
+        "5) Start live security watchdog (watch files as you code)",
+        "6) Install/check Git pre-commit guard (blocks risky commits)",
+        "7) Show all 19 security rules (static + ONNX-ML)",
+        "8) Run HarnessGate doctor (check ONNX models & runtime)",
+        "9) Exit",
       ],
       theme,
     ),
   );
 
-  const choice = (await ask("Choose an option [1-8] (default 1): ")).trim() || "1";
+  const choice = (await ask("Choose an option [1-9] (default 1): ")).trim() || "1";
   const flagArgs = [...(noColor ? ["--no-color"] : []), "--no-banner"];
 
   switch (choice) {
@@ -874,35 +1007,43 @@ async function runInteractiveWizard(
       }
       return scanExit;
     }
-    case "2":
+    case "2": {
+      const target = (await ask("Enter repository/folder path to report [.]: ")).trim() || ".";
+      const fmtAns = ((await ask("Report format [html/md] (default html): ")).trim().toLowerCase() || "html") === "md" ? "md" : "html";
+      const defaultOut = fmtAns === "md" ? "harnessgate-audit.md" : "harnessgate-audit.html";
+      const outPath = (await ask(`Output file path [${defaultOut}]: `)).trim() || defaultOut;
       return runCli(
-        ["scan", "fixtures/trojan-unicode-shadow", "--fail-on", "none", ...flagArgs],
+        ["scan", target, "--deep", "--format", fmtAns, "--out", outPath, "--fail-on", "none", ...flagArgs],
         io,
       );
-    case "3":
-      return runCli(
-        ["scan", "fixtures/benign-monorepo", "--fail-on", "none", ...flagArgs],
-        io,
-      );
-    case "4": {
+    }
+    case "3": {
       const target = (await ask("Enter repository/folder path to scan & AI-fix [.]: ")).trim() || ".";
       return runCli(["fix", target, "--deep", ...flagArgs], io);
     }
+    case "4": {
+      const target = (await ask("Enter repository/folder path to restore from backup [.]: ")).trim() || ".";
+      return runCli(["undo", target, "--deep", ...flagArgs], io);
+    }
     case "5": {
+      const target = (await ask("Enter repository/folder path to watch live [.]: ")).trim() || ".";
+      return runCli(["watch", target, "--deep", ...flagArgs], io);
+    }
+    case "6": {
       const target = (await ask("Enter git repo path for pre-commit guard [.]: ")).trim() || ".";
       const actionAns = (await ask("Guard action [install/status/uninstall] (default install): "))
         .trim()
         .toLowerCase() || "install";
       return runCli(["guard", actionAns, target, ...flagArgs], io);
     }
-    case "6":
-      return runCli(["rules", ...flagArgs], io);
     case "7":
-      return runCli(["doctor", ...flagArgs], io);
+      return runCli(["rules", ...flagArgs], io);
     case "8":
+      return runCli(["doctor", ...flagArgs], io);
+    case "9":
       return 0;
     default:
-      io.stderr(`Unknown option "${sanitizeText(choice)}". Expected 1-8.`);
+      io.stderr(`Unknown option "${sanitizeText(choice)}". Expected 1-9.`);
       return 2;
   }
 }
@@ -1103,12 +1244,75 @@ async function runAiFixWorkflow(
     `Modified files (${modifiedFiles.length}): ${modifiedFiles.join(", ")}`,
     `Before fixes:   ${beforeCount} active issue(s)`,
     `Live Re-Scan:   ${afterCount} active issue(s)  [${statusStr}]`,
+    `Undo anytime:   harnessgate undo "${fOpts.targetPath}"`,
   ];
   for (const rem of verified.result.findings.filter((f) => !f.suppressed).slice(0, 5)) {
     liveRows.push(`  - [${rem.ruleId}] ${rem.location.file}:${rem.location.line} -- ${sanitizeText(rem.message)}`);
   }
 
   io.stdout(renderBoxSection("Applied Fixes & Live Verification Re-Scan", liveRows, theme));
+  return 0;
+}
+
+async function runUndoWorkflow(
+  uOpts: ParsedUndoOptions,
+  io: CliIo,
+  interactiveTty: boolean,
+): Promise<number> {
+  const theme = createTheme(uOpts.noColor);
+  const shouldAnimate = interactiveTty && !uOpts.noBanner;
+  if (!uOpts.noBanner) {
+    await animateLogoReveal(CLI_VERSION, theme, io.stdout, shouldAnimate);
+    io.stdout("");
+  }
+
+  let restored: { backupId: string; restoredFiles: string[] } | null;
+  try {
+    restored = undoLastAiPatch(uOpts.targetPath);
+  } catch (err) {
+    io.stderr(`Fatal error: ${sanitizeText(err instanceof Error ? err.message : String(err))}`);
+    return 2;
+  }
+
+  if (!restored) {
+    io.stdout(
+      renderBoxSection(
+        "Patch Rollback (Undo)",
+        [`No saved HarnessGate backup found under ${sanitizeText(uOpts.targetPath)}/.harnessgate/backups.`],
+        theme,
+      ),
+    );
+    return 0;
+  }
+
+  const verified = await runWithAsciiAnimation(
+    shouldAnimate,
+    theme,
+    async (setPhase) => {
+      setPhase("Restored files, running verification scan...");
+      return collectAndScanTarget(uOpts.targetPath, {
+        maxFileBytes: uOpts.maxFileBytes,
+        deep: uOpts.deep,
+        ignoreRules: [],
+        noInlineSuppressions: false,
+        disableMl: false,
+      });
+    },
+    "verify",
+  );
+  const afterCount = verified.result.findings.filter((f) => !f.suppressed).length;
+
+  io.stdout(
+    renderBoxSection(
+      "Patch Rollback (Undo)",
+      [
+        `Backup ID:      ${restored.backupId}`,
+        `Restored (${restored.restoredFiles.length}):   ${restored.restoredFiles.join(", ")}`,
+        `Current scan:   ${afterCount} active finding(s) across ${verified.result.scannedFileCount} file(s)`,
+      ],
+      theme,
+    ),
+  );
   return 0;
 }
 
@@ -1159,6 +1363,14 @@ export async function runCli(
 
   if (parsed.action === "fix") {
     return runAiFixWorkflow(parsed.fixOptions!, io, interactiveTty);
+  }
+
+  if (parsed.action === "undo") {
+    return runUndoWorkflow(parsed.undoOptions!, io, interactiveTty);
+  }
+
+  if (parsed.action === "watch") {
+    return runWatchMode(parsed.watchOptions!, io);
   }
 
   if (parsed.action === "guard") {
@@ -1341,27 +1553,56 @@ export async function runCli(
       }
       : result;
 
+  let renderedOutput: string;
   switch (opts.format) {
     case "json":
-      io.stdout(JSON.stringify(displayResult, null, 2));
+      renderedOutput = JSON.stringify(displayResult, null, 2);
       break;
     case "sarif":
-      io.stdout(JSON.stringify(toSarif(displayResult), null, 2));
+      renderedOutput = JSON.stringify(toSarif(displayResult), null, 2);
+      break;
+    case "html":
+      renderedOutput = renderHtmlReport(displayResult, opts.targetPath, elapsedMs);
+      break;
+    case "md":
+      renderedOutput = renderMarkdownReport(displayResult, opts.targetPath, elapsedMs);
       break;
     case "table":
+      renderedOutput = formatTable(
+        result,
+        displayedFindings,
+        scannedMeta,
+        opts,
+        scanMode,
+        autoFallback,
+        elapsedMs,
+        theme,
+      );
+      break;
+  }
+
+  if (opts.outFile) {
+    try {
+      const resolvedOut = path.resolve(opts.outFile);
+      fs.mkdirSync(path.dirname(resolvedOut), { recursive: true });
+      fs.writeFileSync(resolvedOut, `${renderedOutput}\n`, "utf8");
       io.stdout(
-        formatTable(
-          result,
-          displayedFindings,
-          scannedMeta,
-          opts,
-          scanMode,
-          autoFallback,
-          elapsedMs,
+        renderBoxSection(
+          "Report Exported",
+          [
+            `Format:   ${opts.format.toUpperCase()}`,
+            `Output:   ${sanitizeText(opts.outFile)} (${Buffer.byteLength(renderedOutput, "utf8")} bytes)`,
+            `Target:   ${sanitizeText(opts.targetPath)} (${result.scannedFileCount} file(s), ${result.findings.length} finding(s))`,
+          ],
           theme,
         ),
       );
-      break;
+    } catch (err) {
+      io.stderr(`Fatal error writing --out: ${sanitizeText(err instanceof Error ? err.message : String(err))}`);
+      return 2;
+    }
+  } else {
+    io.stdout(renderedOutput);
   }
 
   if (opts.withFix && opts.format === "table" && result.findings.some((f) => !f.suppressed)) {

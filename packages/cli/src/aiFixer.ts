@@ -338,6 +338,98 @@ export async function generateAiFixProposals(
   return proposals;
 }
 
+export interface AiPatchBackupEntry {
+  relativePath: string;
+  existedBefore: boolean;
+  previousText: string;
+}
+
+export interface AiPatchBackupSnapshot {
+  id: string;
+  createdAt: string;
+  entries: AiPatchBackupEntry[];
+}
+
+function getBackupDir(rootReal: string): string {
+  return path.join(rootReal, ".harnessgate", "backups");
+}
+
+function writeBackupSnapshot(
+  rootReal: string,
+  entries: readonly AiPatchBackupEntry[],
+): string | undefined {
+  if (entries.length === 0) return undefined;
+  const backupDir = getBackupDir(rootReal);
+  fs.mkdirSync(backupDir, { recursive: true });
+  const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const snapshot: AiPatchBackupSnapshot = {
+    id,
+    createdAt: new Date().toISOString(),
+    entries: [...entries],
+  };
+  fs.writeFileSync(path.join(backupDir, `${id}.json`), JSON.stringify(snapshot, null, 2), "utf8");
+  return id;
+}
+
+export function listAiPatchBackups(rootDir: string): AiPatchBackupSnapshot[] {
+  const rootReal = fs.realpathSync(rootDir);
+  const backupDir = getBackupDir(rootReal);
+  if (!fs.existsSync(backupDir)) return [];
+  const files = fs
+    .readdirSync(backupDir)
+    .filter((f) => f.endsWith(".json"))
+    .sort()
+    .reverse();
+  const out: AiPatchBackupSnapshot[] = [];
+  for (const name of files) {
+    try {
+      const parsed = JSON.parse(
+        fs.readFileSync(path.join(backupDir, name), "utf8"),
+      ) as AiPatchBackupSnapshot;
+      if (parsed && Array.isArray(parsed.entries)) {
+        out.push(parsed);
+      }
+    } catch {
+      // Ignore malformed backup entries
+    }
+  }
+  return out;
+}
+
+export function undoLastAiPatch(
+  rootDir: string,
+): { backupId: string; restoredFiles: string[] } | null {
+  const rootReal = fs.realpathSync(rootDir);
+  const backupDir = getBackupDir(rootReal);
+  const backups = listAiPatchBackups(rootReal);
+  const latest = backups[0];
+  if (!latest) return null;
+
+  const restoredFiles: string[] = [];
+  for (const entry of latest.entries) {
+    const fullPath = path.resolve(rootReal, ...entry.relativePath.split("/"));
+    const parentReal = fs.realpathSync(path.dirname(fullPath));
+    if (!isWithinRoot(rootReal, parentReal)) {
+      throw new Error(`Refusing to restore outside root: ${entry.relativePath}`);
+    }
+    if (!entry.existedBefore) {
+      if (fs.existsSync(fullPath)) {
+        fs.rmSync(fullPath, { force: true });
+        restoredFiles.push(entry.relativePath);
+      }
+      continue;
+    }
+    fs.writeFileSync(fullPath, entry.previousText, "utf8");
+    restoredFiles.push(entry.relativePath);
+  }
+
+  const snapPath = path.join(backupDir, `${latest.id}.json`);
+  if (fs.existsSync(snapPath)) {
+    fs.rmSync(snapPath, { force: true });
+  }
+  return { backupId: latest.id, restoredFiles };
+}
+
 export function applyApprovedAiProposals(
   rootDir: string,
   approved: readonly AiFixProposal[],
@@ -345,6 +437,13 @@ export function applyApprovedAiProposals(
   const rootReal = fs.realpathSync(rootDir);
   const byFile = new Map<string, AiFixProposal[]>();
   const modifiedFiles: string[] = [];
+  const pendingWrites: Array<{
+    relPosix: string;
+    targetPath: string;
+    nextText: string;
+    existedBefore: boolean;
+    previousText: string;
+  }> = [];
 
   for (const p of approved) {
     if (!p.canApply) continue;
@@ -362,10 +461,16 @@ export function applyApprovedAiProposals(
 
     if (relPosix === ".gitignore" && edits.some((e) => e.addToGitignore)) {
       const additions = edits.flatMap((e) => e.addToGitignore ?? []);
-      const existing = fs.existsSync(fullPath) ? fs.readFileSync(fullPath, "utf8") : "";
+      const existedBefore = fs.existsSync(fullPath);
+      const existing = existedBefore ? fs.readFileSync(fullPath, "utf8") : "";
       const prefix = existing.length > 0 && !existing.endsWith("\n") ? "\n" : "";
-      fs.writeFileSync(fullPath, `${existing}${prefix}${additions.join("\n")}\n`, "utf8");
-      modifiedFiles.push(relPosix);
+      pendingWrites.push({
+        relPosix,
+        targetPath: fullPath,
+        nextText: `${existing}${prefix}${additions.join("\n")}\n`,
+        existedBefore,
+        previousText: existing,
+      });
       continue;
     }
 
@@ -390,8 +495,28 @@ export function applyApprovedAiProposals(
     }
 
     if (changed) {
-      fs.writeFileSync(realFile, lines.join(eol), "utf8");
-      modifiedFiles.push(relPosix);
+      pendingWrites.push({
+        relPosix,
+        targetPath: realFile,
+        nextText: lines.join(eol),
+        existedBefore: true,
+        previousText: raw,
+      });
+    }
+  }
+
+  if (pendingWrites.length > 0) {
+    writeBackupSnapshot(
+      rootReal,
+      pendingWrites.map((w) => ({
+        relativePath: w.relPosix,
+        existedBefore: w.existedBefore,
+        previousText: w.previousText,
+      })),
+    );
+    for (const w of pendingWrites) {
+      fs.writeFileSync(w.targetPath, w.nextText, "utf8");
+      modifiedFiles.push(w.relPosix);
     }
   }
 

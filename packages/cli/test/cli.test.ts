@@ -339,4 +339,84 @@ describe("harnessgate CLI", () => {
     expect(neuralRes).toBe("neural-ok");
     expect(verifyRes).toBe("verify-ok");
   });
+
+  it("exports CSP-safe offline HTML and Markdown audit reports via --format html|md --out", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hg-report-"));
+    tempDirs.push(tmp);
+    fs.writeFileSync(
+      path.join(tmp, "app.js"),
+      'el.innerHTML = `<script>alert("xss")</script>${name}`;\n',
+    );
+    const htmlOut = path.join(tmp, "reports", "audit.html");
+    const mdOut = path.join(tmp, "reports", "audit.md");
+
+    const htmlRun = await captureCli([
+      "scan",
+      tmp,
+      "--deep",
+      "--format",
+      "html",
+      "--out",
+      htmlOut,
+      "--fail-on",
+      "none",
+      "--no-banner",
+      "--no-color",
+    ]);
+    expect(htmlRun.code).toBe(0);
+    expect(htmlRun.stdout).toContain("Report Exported");
+    const htmlText = fs.readFileSync(htmlOut, "utf8");
+    expect(htmlText).toContain("default-src 'none'");
+    expect(htmlText).toContain("Posture Score");
+    expect(htmlText).not.toContain("<script>alert");
+
+    const mdRun = await captureCli([
+      "scan",
+      tmp,
+      "--deep",
+      "--format",
+      "md",
+      "--out",
+      mdOut,
+      "--fail-on",
+      "none",
+      "--no-banner",
+      "--no-color",
+    ]);
+    expect(mdRun.code).toBe(0);
+    const mdText = fs.readFileSync(mdOut, "utf8");
+    expect(mdText).toContain("# HarnessGate Offline Security Audit Report");
+    expect(mdText).toContain("HG-019");
+  });
+
+  it("creates automatic rollback backups during `fix --apply` and restores cleanly via `undo`", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hg-undo-"));
+    tempDirs.push(tmp);
+    const targetFile = path.join(tmp, "widget.js");
+    const original = 'if (cardBox) cardBox.innerHTML = "";\n';
+    fs.writeFileSync(targetFile, original, "utf8");
+
+    const fixed = await captureCli(["fix", tmp, "--deep", "--apply", "--no-banner", "--no-color"]);
+    expect(fixed.code).toBe(0);
+    expect(fixed.stdout).toContain("Undo anytime:");
+    expect(fs.readFileSync(targetFile, "utf8")).toBe('if (cardBox) cardBox.textContent = "";\n');
+    expect(fs.existsSync(path.join(tmp, ".harnessgate", "backups"))).toBe(true);
+
+    const undone = await captureCli(["undo", tmp, "--deep", "--no-banner", "--no-color"]);
+    expect(undone.code).toBe(0);
+    expect(undone.stdout).toContain("Patch Rollback (Undo)");
+    expect(undone.stdout).toContain("1 active finding(s)");
+    expect(fs.readFileSync(targetFile, "utf8")).toBe(original);
+  });
+
+  it("runs live security watchdog snapshot cleanly via `harnessgate watch --once`", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hg-watch-"));
+    tempDirs.push(tmp);
+    fs.writeFileSync(path.join(tmp, "safe.js"), "export const ok = 42;\n");
+
+    const res = await captureCli(["watch", tmp, "--deep", "--once", "--no-banner", "--no-color"]);
+    expect(res.code).toBe(0);
+    expect(res.stdout).toContain("Live Security Watchdog");
+    expect(res.stdout).toContain("0 active finding(s)");
+  });
 });

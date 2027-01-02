@@ -5,10 +5,11 @@ import type { CollectOptions, CollectResult, FileInput, SkippedFile } from "./ty
 export const DEFAULT_MAX_FILE_BYTES = 2_097_152; // 2 MiB
 export const DEFAULT_MAX_PROJECT_FILES = 500;
 
-const SKIPPED_DIRS = new Set([".git", "node_modules"]);
+const SKIPPED_DIRS = new Set([".git", "node_modules", ".harnessgate"]);
 const PROJECT_SKIPPED_DIRS = new Set([
   ".git",
   "node_modules",
+  ".harnessgate",
   ".venv",
   "venv",
   "__pycache__",

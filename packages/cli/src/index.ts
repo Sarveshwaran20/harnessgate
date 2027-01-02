@@ -15,13 +15,20 @@ export {
   type ParsedGuardOptions,
   type ParsedRulesOptions,
   type ParsedScanOptions,
+  type ParsedUndoOptions,
 } from "./cli.js";
 export { applySafeFixes, planSafeFixes, type FixPlanResult, type PlannedFixEdit } from "./fix.js";
 export {
   applyApprovedAiProposals,
   generateAiFixProposals,
+  listAiPatchBackups,
+  undoLastAiPatch,
   type AiFixProposal,
+  type AiPatchBackupEntry,
+  type AiPatchBackupSnapshot,
 } from "./aiFixer.js";
+export { renderHtmlReport, renderMarkdownReport } from "./report.js";
+export { runWatchMode, type WatchOptions } from "./watch.js";
 export {
   getGuardStatus,
   installPreCommitGuard,
