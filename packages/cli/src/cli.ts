@@ -25,6 +25,15 @@ import { getGuardStatus, installPreCommitGuard, removePreCommitGuard } from "./g
 import { renderHtmlReport, renderMarkdownReport } from "./report.js";
 import { runWatchMode, type WatchOptions } from "./watch.js";
 import {
+  cloneGithubRepo,
+  detectOsFolderPicker,
+  discoverLocalFolders,
+  isDirectGithubTarget,
+  listGithubRepos,
+  openOsFolderPicker,
+  parseGithubRepoSpec,
+} from "./sourceAccess.js";
+import {
   animateLogoReveal,
   createTheme,
   formatBytes,
@@ -51,6 +60,9 @@ export interface CliIo {
 
 export interface ParsedScanOptions {
   targetPath: string;
+  githubRepo?: string | undefined;
+  yes?: boolean | undefined;
+  displayTarget?: string | undefined;
   format: OutputFormat;
   outFile?: string | undefined;
   minSeverity?: Severity | undefined;
@@ -142,6 +154,8 @@ export function getHelpText(noColor = false, noBanner = false): string {
       "  sentinelx doctor [options]            Verify runtime, ONNX models & status",
       "",
       "Scan Options:",
+      "  --github <repo>                       Scan a GitHub repo (owner/repo or URL)",
+      "  -y, --yes                             Skip interactive clone confirmation prompt",
       "  --deep, --vibe                        Scan .env, package.json, CI & source code too",
       "  --fix                                 After scanning, run AI fixer & ask to patch",
       "  --format <table|json|sarif|html|md>   Output format (default: table)",
@@ -483,6 +497,8 @@ export function parseCliArgs(argv: string[]): {
   }
 
   let targetPath: string | undefined;
+  let githubRepo: string | undefined;
+  let yes = false;
   let format: OutputFormat = "table";
   let outFile: string | undefined;
   let minSeverity: Severity | undefined;
@@ -599,6 +615,24 @@ export function parseCliArgs(argv: string[]): {
         withFix = true;
         break;
 
+      case "--github": {
+        const { value, nextIdx } = takeFlagValue(argv, i, "--github");
+        i = nextIdx;
+        if (!value.trim()) {
+          throw new CliUsageError("--github requires owner/repo or a GitHub URL.");
+        }
+        githubRepo = value.trim();
+        break;
+      }
+
+      case "-y":
+      case "--yes":
+        if (arg.includes("=")) {
+          throw new CliUsageError(`${flagName} does not take a value.`);
+        }
+        yes = true;
+        break;
+
       case "--no-banner":
         if (arg.includes("=")) {
           throw new CliUsageError("--no-banner does not take a value.");
@@ -618,10 +652,19 @@ export function parseCliArgs(argv: string[]): {
     }
   }
 
+  if (githubRepo && targetPath) {
+    throw new CliUsageError("Specify either a local path or --github <repo>, not both.");
+  }
+  if (!githubRepo && targetPath && isDirectGithubTarget(targetPath)) {
+    githubRepo = targetPath;
+  }
+
   return {
     action: "scan",
     options: {
       targetPath: targetPath ?? ".",
+      githubRepo,
+      yes,
       format,
       outFile,
       minSeverity,
@@ -816,9 +859,10 @@ function formatTable(
     ? `${theme.red}CRIT=${counts.critical}${theme.reset}  ${theme.orange}HIGH=${counts.high}${theme.reset}  ${theme.yellow}MED=${counts.medium}${theme.reset}  ${theme.cyan}LOW=${counts.low}${theme.reset}  ${theme.gray}INFO=${counts.info}${theme.reset}`
     : `critical=${counts.critical}  high=${counts.high}  medium=${counts.medium}  low=${counts.low}  info=${counts.info}`;
 
+  const shownTarget = opts.displayTarget ?? opts.targetPath;
   const summaryRows = [
     `Verdict:  ${verdict.label}  -- ${verdict.hint}`,
-    `Target:   ${sanitizeText(opts.targetPath)} (${modeLabel}, ${opts.disableMl ? "Rules only" : "Rules + local ML"})`,
+    `Target:   ${sanitizeText(shownTarget)} (${modeLabel}, ${opts.disableMl ? "Rules only" : "Rules + local ML"})`,
     `Timing:   ${elapsedMs.toFixed(1)} ms | Filter: min=${opts.minSeverity ?? "all"}, fail-on=${opts.failOn}`,
     `Severity: ${sevBar}`,
     `Summary: scanned ${result.scannedFileCount} file(s), ${totalFindings} finding(s) (${activeCount} active, ${suppressedCount} suppressed), ${result.skippedFiles.length} skipped.`,
@@ -952,6 +996,186 @@ async function defaultPrompt(question: string): Promise<string> {
   }
 }
 
+type WizardTargetResolution =
+  | { status: "ok"; kind: "local"; targetPath: string }
+  | { status: "ok"; kind: "github"; repoSpec: string }
+  | { status: "cancelled" }
+  | { status: "error"; message: string };
+
+function isPermissionGranted(raw: string): boolean {
+  const ans = raw.trim().toLowerCase();
+  return ans === "y" || ans === "yes";
+}
+
+async function promptLocalFolderAccess(
+  ask: (question: string) => Promise<string>,
+  io: CliIo,
+  theme: AnsiTheme,
+  purpose: "read-only" | "read-write",
+  canLaunchGuiPicker: boolean,
+): Promise<WizardTargetResolution> {
+  const permQuestion =
+    purpose === "read-only"
+      ? "  Allow SentinelX read-only access to your local folders? [y/N]: "
+      : "  Allow SentinelX access to your local folders? [y/N]: ";
+  const permAns = await ask(permQuestion);
+  if (!isPermissionGranted(permAns)) {
+    io.stdout("  Local folder access was not granted. Cancelled.");
+    return { status: "cancelled" };
+  }
+
+  const candidates = discoverLocalFolders(process.cwd());
+  const entries = [
+    ...(canLaunchGuiPicker
+      ? [{ key: "0", label: "Open folder picker", hint: "select folder via OS dialog" }]
+      : []),
+    ...candidates.map((c, idx) => ({
+      key: String(idx + 1),
+      label: c.label,
+      hint: `${c.displayPath} (${c.hint})`,
+    })),
+  ];
+
+  io.stdout("");
+  io.stdout(renderCleanMenu("Local Folders", entries, theme));
+  io.stdout("");
+
+  const rangePrompt = canLaunchGuiPicker
+    ? `  Choose folder [0-${candidates.length}] (1): `
+    : `  Choose folder [1-${candidates.length}] (1): `;
+  const pick = (await ask(rangePrompt)).trim();
+
+  if (!pick) {
+    const first = candidates[0];
+    if (!first) {
+      return { status: "error", message: "No accessible local folder found." };
+    }
+    return { status: "ok", kind: "local", targetPath: first.fullPath };
+  }
+
+  if (pick === "0" && canLaunchGuiPicker) {
+    const chosen = openOsFolderPicker(process.cwd());
+    if (!chosen) {
+      io.stdout("  No folder selected in picker. Cancelled.");
+      return { status: "cancelled" };
+    }
+    return { status: "ok", kind: "local", targetPath: chosen };
+  }
+
+  if (/^\d+$/.test(pick)) {
+    const idx = Number(pick) - 1;
+    const chosen = candidates[idx];
+    if (chosen) {
+      return { status: "ok", kind: "local", targetPath: chosen.fullPath };
+    }
+    return { status: "error", message: `Invalid folder selection "${pick}".` };
+  }
+
+  // Allow direct pasted folder path as a fallback if it exists
+  const resolved = path.resolve(pick);
+  if (fs.existsSync(resolved) && fs.statSync(resolved).isDirectory()) {
+    return { status: "ok", kind: "local", targetPath: resolved };
+  }
+  return { status: "error", message: `Invalid or inaccessible folder "${sanitizeText(pick)}".` };
+}
+
+async function promptGithubRepoAccess(
+  ask: (question: string) => Promise<string>,
+  io: CliIo,
+  theme: AnsiTheme,
+): Promise<WizardTargetResolution> {
+  const permAns = await ask(
+    "  Allow SentinelX read-only access to GitHub repos (via gh CLI / git)? [y/N]: ",
+  );
+  if (!isPermissionGranted(permAns)) {
+    io.stdout("  GitHub access was not granted. Cancelled.");
+    return { status: "cancelled" };
+  }
+
+  const ghList = listGithubRepos(12);
+  let repoInput = "";
+
+  if (ghList.repos.length > 0) {
+    const entries = [
+      ...ghList.repos.map((r, idx) => ({
+        key: String(idx + 1),
+        label: r.nameWithOwner,
+        hint: r.isPrivate ? "private" : "public",
+      })),
+      { key: "0", label: "Other repository", hint: "enter owner/repo or GitHub URL" },
+    ];
+    io.stdout("");
+    io.stdout(renderCleanMenu("GitHub Repositories", entries, theme));
+    io.stdout("");
+
+    const pick = (await ask(`  Select repository [0-${ghList.repos.length}] or enter owner/repo: `)).trim();
+    if (/^\d+$/.test(pick)) {
+      const idx = Number(pick);
+      if (idx === 0) {
+        repoInput = (await ask("  GitHub repo (owner/repo or https://github.com/owner/repo): ")).trim();
+      } else {
+        const chosen = ghList.repos[idx - 1];
+        if (!chosen) {
+          return { status: "error", message: `Invalid repository selection "${pick}".` };
+        }
+        repoInput = chosen.nameWithOwner;
+      }
+    } else {
+      repoInput = pick;
+    }
+  } else {
+    io.stdout("");
+    io.stdout(
+      theme.enabled
+        ? `  ${theme.gray}${ghList.authenticated ? "No repositories returned from gh CLI." : "gh CLI is not signed in — public owner/repo & URLs work directly; run 'gh auth login' for private repos."}${theme.reset}`
+        : `  ${ghList.authenticated ? "No repositories returned from gh CLI." : "gh CLI is not signed in — public owner/repo & URLs work directly; run 'gh auth login' for private repos."}`,
+    );
+    repoInput = (await ask("  GitHub repo (owner/repo or https://github.com/owner/repo): ")).trim();
+  }
+
+  const spec = parseGithubRepoSpec(repoInput);
+  if (!spec) {
+    return {
+      status: "error",
+      message: `Invalid GitHub repository "${sanitizeText(repoInput)}". Expected owner/repo or https://github.com/owner/repo.`,
+    };
+  }
+  return { status: "ok", kind: "github", repoSpec: spec.fullName };
+}
+
+async function promptTargetSource(
+  ask: (question: string) => Promise<string>,
+  io: CliIo,
+  theme: AnsiTheme,
+  options: { allowGithub: boolean; purpose: "read-only" | "read-write"; canLaunchGuiPicker: boolean },
+): Promise<WizardTargetResolution> {
+  if (!options.allowGithub) {
+    return promptLocalFolderAccess(ask, io, theme, options.purpose, options.canLaunchGuiPicker);
+  }
+
+  io.stdout("");
+  io.stdout(
+    renderCleanMenu(
+      "Target Source",
+      [
+        { key: "1", label: "Local folder", hint: "request local folder access" },
+        { key: "2", label: "GitHub repository", hint: "request GitHub access & scan" },
+      ],
+      theme,
+    ),
+  );
+  io.stdout("");
+
+  const sourceChoice = (await ask("  Select source [1-2] (1): ")).trim().toLowerCase() || "1";
+  if (sourceChoice === "2" || sourceChoice === "github" || sourceChoice === "gh") {
+    return promptGithubRepoAccess(ask, io, theme);
+  }
+  if (sourceChoice === "1" || sourceChoice === "local") {
+    return promptLocalFolderAccess(ask, io, theme, options.purpose, options.canLaunchGuiPicker);
+  }
+  return { status: "error", message: `Unknown source "${sanitizeText(sourceChoice)}". Expected 1 or 2.` };
+}
+
 async function runInteractiveWizard(
   io: CliIo,
   noBanner = false,
@@ -960,6 +1184,7 @@ async function runInteractiveWizard(
 ): Promise<number> {
   const theme = createTheme(noColor);
   const ask = io.prompt ?? defaultPrompt;
+  const canLaunchGuiPicker = !io.prompt && detectOsFolderPicker() !== null;
 
   if (!noBanner) {
     await animateLogoReveal(CLI_VERSION, theme, io.stdout, interactiveTty);
@@ -970,7 +1195,7 @@ async function runInteractiveWizard(
     renderCleanMenu(
       "Commands",
       [
-        { key: "1", label: "Scan folder", hint: "static + ONNX ML" },
+        { key: "1", label: "Scan target", hint: "local folder or GitHub" },
         { key: "2", label: "Export report", hint: "HTML / Markdown" },
         { key: "3", label: "Fix with AI", hint: "preview & approve" },
         { key: "4", label: "Undo last fix", hint: "restore backup" },
@@ -990,13 +1215,31 @@ async function runInteractiveWizard(
 
   switch (choice) {
     case "1": {
-      const target = (await ask("  Path [.]: ")).trim() || ".";
+      const resolved = await promptTargetSource(ask, io, theme, {
+        allowGithub: true,
+        purpose: "read-only",
+        canLaunchGuiPicker,
+      });
+      if (resolved.status === "cancelled") return 0;
+      if (resolved.status === "error") {
+        io.stderr(resolved.message);
+        return 2;
+      }
+
       const mlAnswer = (await ask("  Local ML [Y/n]: "))
         .trim()
         .toLowerCase();
       const extraFlags = mlAnswer === "n" || mlAnswer === "no" ? ["--no-ml"] : [];
+
+      if (resolved.kind === "github") {
+        return runCli(
+          ["scan", "--github", resolved.repoSpec, "--yes", "--deep", "--fail-on", "none", ...extraFlags, ...flagArgs],
+          io,
+        );
+      }
+
       const scanExit = await runCli(
-        ["scan", target, "--deep", "--fail-on", "none", ...extraFlags, ...flagArgs],
+        ["scan", resolved.targetPath, "--deep", "--fail-on", "none", ...extraFlags, ...flagArgs],
         io,
       );
       if (scanExit === 0 || scanExit === 1) {
@@ -1004,39 +1247,93 @@ async function runInteractiveWizard(
           .trim()
           .toLowerCase();
         if (fixAns !== "n" && fixAns !== "no") {
-          return runCli(["fix", target, "--deep", ...flagArgs], io);
+          return runCli(["fix", resolved.targetPath, "--deep", ...flagArgs], io);
         }
       }
       return scanExit;
     }
     case "2": {
-      const target = (await ask("  Path [.]: ")).trim() || ".";
+      const resolved = await promptTargetSource(ask, io, theme, {
+        allowGithub: true,
+        purpose: "read-only",
+        canLaunchGuiPicker,
+      });
+      if (resolved.status === "cancelled") return 0;
+      if (resolved.status === "error") {
+        io.stderr(resolved.message);
+        return 2;
+      }
+
       const fmtAns = ((await ask("  Format [html/md] (html): ")).trim().toLowerCase() || "html") === "md" ? "md" : "html";
       const defaultOut = fmtAns === "md" ? "sentinelx-audit.md" : "sentinelx-audit.html";
       const outPath = (await ask(`  Output [${defaultOut}]: `)).trim() || defaultOut;
+      const targetArgs =
+        resolved.kind === "github"
+          ? ["--github", resolved.repoSpec, "--yes"]
+          : [resolved.targetPath];
       return runCli(
-        ["scan", target, "--deep", "--format", fmtAns, "--out", outPath, "--fail-on", "none", ...flagArgs],
+        ["scan", ...targetArgs, "--deep", "--format", fmtAns, "--out", outPath, "--fail-on", "none", ...flagArgs],
         io,
       );
     }
     case "3": {
-      const target = (await ask("  Path [.]: ")).trim() || ".";
-      return runCli(["fix", target, "--deep", ...flagArgs], io);
+      const resolved = await promptTargetSource(ask, io, theme, {
+        allowGithub: false,
+        purpose: "read-write",
+        canLaunchGuiPicker,
+      });
+      if (resolved.status === "cancelled") return 0;
+      if (resolved.status === "error") {
+        io.stderr(resolved.message);
+        return 2;
+      }
+      if (resolved.kind !== "local") return 2;
+      return runCli(["fix", resolved.targetPath, "--deep", ...flagArgs], io);
     }
     case "4": {
-      const target = (await ask("  Path [.]: ")).trim() || ".";
-      return runCli(["undo", target, "--deep", ...flagArgs], io);
+      const resolved = await promptTargetSource(ask, io, theme, {
+        allowGithub: false,
+        purpose: "read-write",
+        canLaunchGuiPicker,
+      });
+      if (resolved.status === "cancelled") return 0;
+      if (resolved.status === "error") {
+        io.stderr(resolved.message);
+        return 2;
+      }
+      if (resolved.kind !== "local") return 2;
+      return runCli(["undo", resolved.targetPath, "--deep", ...flagArgs], io);
     }
     case "5": {
-      const target = (await ask("  Path [.]: ")).trim() || ".";
-      return runCli(["watch", target, "--deep", ...flagArgs], io);
+      const resolved = await promptTargetSource(ask, io, theme, {
+        allowGithub: false,
+        purpose: "read-only",
+        canLaunchGuiPicker,
+      });
+      if (resolved.status === "cancelled") return 0;
+      if (resolved.status === "error") {
+        io.stderr(resolved.message);
+        return 2;
+      }
+      if (resolved.kind !== "local") return 2;
+      return runCli(["watch", resolved.targetPath, "--deep", ...flagArgs], io);
     }
     case "6": {
-      const target = (await ask("  Repo path [.]: ")).trim() || ".";
+      const resolved = await promptTargetSource(ask, io, theme, {
+        allowGithub: false,
+        purpose: "read-write",
+        canLaunchGuiPicker,
+      });
+      if (resolved.status === "cancelled") return 0;
+      if (resolved.status === "error") {
+        io.stderr(resolved.message);
+        return 2;
+      }
+      if (resolved.kind !== "local") return 2;
       const actionAns = (await ask("  Action [install/status/uninstall] (install): "))
         .trim()
         .toLowerCase() || "install";
-      return runCli(["guard", actionAns, target, ...flagArgs], io);
+      return runCli(["guard", actionAns, resolved.targetPath, ...flagArgs], io);
     }
     case "7":
       return runCli(["rules", ...flagArgs], io);
@@ -1486,150 +1783,208 @@ export async function runCli(
   const theme = createTheme(opts.noColor);
   const shouldAnimate = interactiveTty && !opts.noBanner && opts.format === "table";
 
+  let effectiveTargetPath = opts.targetPath;
+  let effectiveDisplayTarget = opts.displayTarget ?? opts.targetPath;
+  let cleanupRemote: (() => void) | undefined;
+
+  if (opts.githubRepo) {
+    const spec = parseGithubRepoSpec(opts.githubRepo);
+    if (!spec) {
+      io.stderr(
+        `Fatal error: Invalid GitHub repository "${sanitizeText(opts.githubRepo)}". Expected owner/repo or https://github.com/owner/repo.`,
+      );
+      return 2;
+    }
+
+    if (interactiveTty && !opts.yes) {
+      const ask = io.prompt ?? defaultPrompt;
+      const consent = await ask(
+        `  Allow SentinelX read-only clone of github:${spec.fullName}? [y/N]: `,
+      );
+      if (!isPermissionGranted(consent)) {
+        io.stdout("  GitHub access was not granted. Scan cancelled.");
+        return 0;
+      }
+    }
+
+    try {
+      const cloned = await runWithAsciiAnimation(
+        shouldAnimate,
+        theme,
+        async (setPhase) => {
+          setPhase(`Cloning github:${spec.fullName} (read-only snapshot)...`);
+          return cloneGithubRepo(spec.fullName);
+        },
+        "scan",
+      );
+      effectiveTargetPath = cloned.localPath;
+      effectiveDisplayTarget = opts.displayTarget ?? `github:${cloned.repoSpec}`;
+      cleanupRemote = cloned.cleanup;
+    } catch (err) {
+      io.stderr(`Fatal error: ${sanitizeText(err instanceof Error ? err.message : String(err))}`);
+      return 2;
+    }
+  }
+
+  const effectiveOpts: ParsedScanOptions = {
+    ...opts,
+    targetPath: effectiveTargetPath,
+    displayTarget: effectiveDisplayTarget,
+  };
+
   const start = performance.now();
   let result: ScanResult;
   let scannedMeta: ScannedFileSummary[] = [];
   let scanMode: "harness" | "project" = opts.deep ? "project" : "harness";
   let autoFallback = false;
   try {
-    result = await runWithAsciiAnimation(shouldAnimate, theme, async (setPhase) => {
-      setPhase("Finding files to check...");
-      let collected = collectFiles(opts.targetPath, {
-        maxFileBytes: opts.maxFileBytes,
-        mode: scanMode,
-      });
-      if (!opts.deep && collected.files.length === 0) {
-        setPhase("No AI configs found, scanning project files...");
-        const projectCollected = collectFiles(opts.targetPath, {
-          maxFileBytes: opts.maxFileBytes,
-          mode: "project",
-        });
-        if (
-          projectCollected.files.length > 0 ||
-          projectCollected.skippedFiles.length > collected.skippedFiles.length
-        ) {
-          collected = projectCollected;
-          scanMode = "project";
-          autoFallback = true;
-        }
-      }
-      scannedMeta = [...collected.files]
-        .sort((a, b) => a.relativePath.localeCompare(b.relativePath))
-        .map((f) => ({
-          relativePath: f.relativePath,
-          sizeBytes: f.sizeBytes ?? Buffer.byteLength(f.text, "utf8"),
-          lines: f.text.length === 0 ? 0 : f.text.split(/\r?\n/).length,
-        }));
-
-      setPhase(
-        opts.disableMl
-          ? "Running security checks (HG-001..014, HG-019)..."
-          : "Checking files with rules + local ML models...",
-      );
-      return analyzeFilesAsync(collected.files, {
-        maxFileBytes: opts.maxFileBytes,
-        ignoreRules: opts.ignoreRules,
-        noInlineSuppressions: opts.noInlineSuppressions,
-        disableMl: opts.disableMl,
-        skippedFiles: collected.skippedFiles,
-        scanMode,
-      });
-    });
-  } catch (err) {
-    const message =
-      err instanceof CollectorError || err instanceof Error ? err.message : String(err);
-    io.stderr(`Fatal error: ${sanitizeText(message)}`);
-    return 2;
-  }
-  const elapsedMs = performance.now() - start;
-
-  const displayedFindings = opts.minSeverity
-    ? result.findings.filter((f) => meetsSeverity(f.severity, opts.minSeverity!))
-    : result.findings;
-
-  const displayResult: ScanResult =
-    opts.minSeverity !== undefined
-      ? {
-        ...result,
-        findings: displayedFindings,
-      }
-      : result;
-
-  let renderedOutput: string;
-  switch (opts.format) {
-    case "json":
-      renderedOutput = JSON.stringify(displayResult, null, 2);
-      break;
-    case "sarif":
-      renderedOutput = JSON.stringify(toSarif(displayResult), null, 2);
-      break;
-    case "html":
-      renderedOutput = renderHtmlReport(displayResult, opts.targetPath, elapsedMs);
-      break;
-    case "md":
-      renderedOutput = renderMarkdownReport(displayResult, opts.targetPath, elapsedMs);
-      break;
-    case "table":
-      renderedOutput = formatTable(
-        result,
-        displayedFindings,
-        scannedMeta,
-        opts,
-        scanMode,
-        autoFallback,
-        elapsedMs,
-        theme,
-      );
-      break;
-  }
-
-  if (opts.outFile) {
     try {
-      const resolvedOut = path.resolve(opts.outFile);
-      fs.mkdirSync(path.dirname(resolvedOut), { recursive: true });
-      fs.writeFileSync(resolvedOut, `${renderedOutput}\n`, "utf8");
-      io.stdout(
-        renderBoxSection(
-          "Report Exported",
-          [
-            `Format:   ${opts.format.toUpperCase()}`,
-            `Output:   ${sanitizeText(opts.outFile)} (${Buffer.byteLength(renderedOutput, "utf8")} bytes)`,
-            `Target:   ${sanitizeText(opts.targetPath)} (${result.scannedFileCount} file(s), ${result.findings.length} finding(s))`,
-          ],
-          theme,
-        ),
-      );
+      result = await runWithAsciiAnimation(shouldAnimate, theme, async (setPhase) => {
+        setPhase("Finding files to check...");
+        let collected = collectFiles(effectiveTargetPath, {
+          maxFileBytes: opts.maxFileBytes,
+          mode: scanMode,
+        });
+        if (!opts.deep && collected.files.length === 0) {
+          setPhase("No AI configs found, scanning project files...");
+          const projectCollected = collectFiles(effectiveTargetPath, {
+            maxFileBytes: opts.maxFileBytes,
+            mode: "project",
+          });
+          if (
+            projectCollected.files.length > 0 ||
+            projectCollected.skippedFiles.length > collected.skippedFiles.length
+          ) {
+            collected = projectCollected;
+            scanMode = "project";
+            autoFallback = true;
+          }
+        }
+        scannedMeta = [...collected.files]
+          .sort((a, b) => a.relativePath.localeCompare(b.relativePath))
+          .map((f) => ({
+            relativePath: f.relativePath,
+            sizeBytes: f.sizeBytes ?? Buffer.byteLength(f.text, "utf8"),
+            lines: f.text.length === 0 ? 0 : f.text.split(/\r?\n/).length,
+          }));
+
+        setPhase(
+          opts.disableMl
+            ? "Running security checks (HG-001..014, HG-019)..."
+            : "Checking files with rules + local ML models...",
+        );
+        return analyzeFilesAsync(collected.files, {
+          maxFileBytes: opts.maxFileBytes,
+          ignoreRules: opts.ignoreRules,
+          noInlineSuppressions: opts.noInlineSuppressions,
+          disableMl: opts.disableMl,
+          skippedFiles: collected.skippedFiles,
+          scanMode,
+        });
+      });
     } catch (err) {
-      io.stderr(`Fatal error writing --out: ${sanitizeText(err instanceof Error ? err.message : String(err))}`);
+      const message =
+        err instanceof CollectorError || err instanceof Error ? err.message : String(err);
+      io.stderr(`Fatal error: ${sanitizeText(message)}`);
       return 2;
     }
-  } else {
-    io.stdout(renderedOutput);
-  }
+    const elapsedMs = performance.now() - start;
 
-  if (opts.withFix && opts.format === "table" && result.findings.some((f) => !f.suppressed)) {
-    io.stdout("");
-    await runAiFixWorkflow(
-      {
-        targetPath: opts.targetPath,
-        apply: false,
-        deep: scanMode === "project",
-        maxFileBytes: opts.maxFileBytes,
-        noBanner: true,
-        noColor: opts.noColor,
-      },
-      io,
-      interactiveTty,
+    const displayedFindings = opts.minSeverity
+      ? result.findings.filter((f) => meetsSeverity(f.severity, opts.minSeverity!))
+      : result.findings;
+
+    const displayResult: ScanResult =
+      opts.minSeverity !== undefined
+        ? {
+          ...result,
+          findings: displayedFindings,
+        }
+        : result;
+
+    let renderedOutput: string;
+    switch (opts.format) {
+      case "json":
+        renderedOutput = JSON.stringify(displayResult, null, 2);
+        break;
+      case "sarif":
+        renderedOutput = JSON.stringify(toSarif(displayResult), null, 2);
+        break;
+      case "html":
+        renderedOutput = renderHtmlReport(displayResult, effectiveDisplayTarget, elapsedMs);
+        break;
+      case "md":
+        renderedOutput = renderMarkdownReport(displayResult, effectiveDisplayTarget, elapsedMs);
+        break;
+      case "table":
+        renderedOutput = formatTable(
+          result,
+          displayedFindings,
+          scannedMeta,
+          effectiveOpts,
+          scanMode,
+          autoFallback,
+          elapsedMs,
+          theme,
+        );
+        break;
+    }
+
+    if (opts.outFile) {
+      try {
+        const resolvedOut = path.resolve(opts.outFile);
+        fs.mkdirSync(path.dirname(resolvedOut), { recursive: true });
+        fs.writeFileSync(resolvedOut, `${renderedOutput}\n`, "utf8");
+        io.stdout(
+          renderBoxSection(
+            "Report Exported",
+            [
+              `Format:   ${opts.format.toUpperCase()}`,
+              `Output:   ${sanitizeText(opts.outFile)} (${Buffer.byteLength(renderedOutput, "utf8")} bytes)`,
+              `Target:   ${sanitizeText(effectiveDisplayTarget)} (${result.scannedFileCount} file(s), ${result.findings.length} finding(s))`,
+            ],
+            theme,
+          ),
+        );
+      } catch (err) {
+        io.stderr(`Fatal error writing --out: ${sanitizeText(err instanceof Error ? err.message : String(err))}`);
+        return 2;
+      }
+    } else {
+      io.stdout(renderedOutput);
+    }
+
+    if (opts.withFix && opts.format === "table" && result.findings.some((f) => !f.suppressed)) {
+      if (opts.githubRepo) {
+        io.stdout("");
+        io.stdout("Note: Scanned read-only GitHub snapshot; local AI fixes require a local clone.");
+      } else {
+        io.stdout("");
+        await runAiFixWorkflow(
+          {
+            targetPath: effectiveTargetPath,
+            apply: false,
+            deep: scanMode === "project",
+            maxFileBytes: opts.maxFileBytes,
+            noBanner: true,
+            noColor: opts.noColor,
+          },
+          io,
+          interactiveTty,
+        );
+        return 0;
+      }
+    }
+
+    if (opts.failOn === "none") {
+      return 0;
+    }
+
+    const thresholdMet = result.findings.some(
+      (f) => !f.suppressed && meetsSeverity(f.severity, opts.failOn as Severity),
     );
-    return 0;
+    return thresholdMet ? 1 : 0;
+  } finally {
+    cleanupRemote?.();
   }
-
-  if (opts.failOn === "none") {
-    return 0;
-  }
-
-  const thresholdMet = result.findings.some(
-    (f) => !f.suppressed && meetsSeverity(f.severity, opts.failOn as Severity),
-  );
-  return thresholdMet ? 1 : 0;
 }

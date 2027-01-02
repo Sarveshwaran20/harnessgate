@@ -3,7 +3,15 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { animateLogoReveal, createTheme, runCli, runWithAsciiAnimation } from "../src/index.js";
+import {
+  animateLogoReveal,
+  cloneGithubRepo,
+  createTheme,
+  discoverLocalFolders,
+  parseGithubRepoSpec,
+  runCli,
+  runWithAsciiAnimation,
+} from "../src/index.js";
 
 const FIXTURES_DIR = path.resolve(__dirname, "../../../fixtures");
 const CLI_ENTRY = path.resolve(__dirname, "../dist/index.js");
@@ -171,8 +179,8 @@ describe("sentinelx CLI", () => {
     expect(parsed.ruleCount).toBe(19);
   });
 
-  it("supports interactive wizard prompting which repo to scan", async () => {
-    const answers = ["1", path.join(FIXTURES_DIR, "benign-monorepo"), "y", "n"];
+  it("supports interactive wizard with local folder permission and source selection", async () => {
+    const answers = ["1", "1", "y", path.join(FIXTURES_DIR, "benign-monorepo"), "y", "n"];
     const stdout: string[] = [];
     const stderr: string[] = [];
     const code = await runCli([], {
@@ -183,9 +191,45 @@ describe("sentinelx CLI", () => {
     });
     expect(code).toBe(0);
     const joined = stdout.join("\n");
-    expect(joined).toContain("Scan folder");
+    expect(joined).toContain("Scan target");
+    expect(joined).toContain("Target Source");
+    expect(joined).toContain("Local Folders");
     expect(joined).toContain("Scanned Files (8)");
     expect(joined).toContain("Summary: scanned 8 file(s)");
+  });
+
+  it("cancels cleanly when local folder or GitHub access permission is declined", async () => {
+    const declineLocal = ["1", "1", "n"];
+    const localOut: string[] = [];
+    const localCode = await runCli([], {
+      stdout: (s) => localOut.push(s),
+      stderr: () => {},
+      isInteractiveTty: true,
+      prompt: async () => declineLocal.shift() ?? "",
+    });
+    expect(localCode).toBe(0);
+    expect(localOut.join("\n")).toContain("Local folder access was not granted");
+
+    const declineGh = ["1", "2", "n"];
+    const ghOut: string[] = [];
+    const ghCode = await runCli([], {
+      stdout: (s) => ghOut.push(s),
+      stderr: () => {},
+      isInteractiveTty: true,
+      prompt: async () => declineGh.shift() ?? "",
+    });
+    expect(ghCode).toBe(0);
+    expect(ghOut.join("\n")).toContain("GitHub access was not granted");
+
+    const cliConsentOut: string[] = [];
+    const cliDeclineCode = await runCli(["scan", "--github", "octocat/Hello-World"], {
+      stdout: (s) => cliConsentOut.push(s),
+      stderr: () => {},
+      isInteractiveTty: true,
+      prompt: async () => "n",
+    });
+    expect(cliDeclineCode).toBe(0);
+    expect(cliConsentOut.join("\n")).toContain("GitHub access was not granted");
   });
 
   it("auto-falls back to Vibe/Project scan on normal repos without CLAUDE.md/AGENTS.md", async () => {
@@ -418,5 +462,50 @@ describe("sentinelx CLI", () => {
     expect(res.code).toBe(0);
     expect(res.stdout).toContain("Live Security Watchdog");
     expect(res.stdout).toContain("0 active finding(s)");
+  });
+
+  it("validates GitHub repo specs, discovers local folders, and shallow-clones repositories safely", () => {
+    expect(parseGithubRepoSpec("owner/repo-name")?.fullName).toBe("owner/repo-name");
+    expect(parseGithubRepoSpec("github:owner/repo.git")?.httpsUrl).toBe(
+      "https://github.com/owner/repo.git",
+    );
+    expect(parseGithubRepoSpec("https://github.com/Sarveshwaran20/harnessgate")?.fullName).toBe(
+      "Sarveshwaran20/harnessgate",
+    );
+    expect(parseGithubRepoSpec("https://gitlab.com/owner/repo")).toBeNull();
+    expect(parseGithubRepoSpec("-bad/repo")).toBeNull();
+    expect(parseGithubRepoSpec("owner/..")).toBeNull();
+
+    const folders = discoverLocalFolders(FIXTURES_DIR);
+    expect(folders.length).toBeGreaterThan(0);
+    expect(folders[0]!.displayPath).toBe(".");
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hg-git-clone-"));
+    tempDirs.push(tmp);
+    const workSrc = path.join(tmp, "work");
+    const bareRepo = path.join(tmp, "remote.git");
+    fs.mkdirSync(workSrc, { recursive: true });
+    fs.writeFileSync(path.join(workSrc, "app.js"), "eval(userInput);\n");
+
+    const env = {
+      ...process.env,
+      GIT_AUTHOR_NAME: "Test",
+      GIT_AUTHOR_EMAIL: "test@example.invalid",
+      GIT_COMMITTER_NAME: "Test",
+      GIT_COMMITTER_EMAIL: "test@example.invalid",
+    };
+    spawnSync("git", ["init", workSrc], { env, encoding: "utf8" });
+    spawnSync("git", ["-C", workSrc, "add", "."], { env, encoding: "utf8" });
+    spawnSync("git", ["-C", workSrc, "commit", "-m", "init"], { env, encoding: "utf8" });
+    spawnSync("git", ["clone", "--bare", workSrc, bareRepo], { env, encoding: "utf8" });
+
+    const cloned = cloneGithubRepo("test-owner/test-repo", {
+      sourceUrlOverride: bareRepo,
+      preferGh: false,
+    });
+    expect(cloned.repoSpec).toBe("test-owner/test-repo");
+    expect(fs.existsSync(path.join(cloned.localPath, "app.js"))).toBe(true);
+    cloned.cleanup();
+    expect(fs.existsSync(cloned.localPath)).toBe(false);
   });
 });

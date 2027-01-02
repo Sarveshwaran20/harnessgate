@@ -36,6 +36,21 @@ export {
   type GuardStatusResult,
 } from "./guard.js";
 export {
+  cloneGithubRepo,
+  detectOsFolderPicker,
+  discoverLocalFolders,
+  isDirectGithubTarget,
+  listGithubRepos,
+  openOsFolderPicker,
+  parseGithubRepoSpec,
+  type GithubCloneResult,
+  type GithubRepoCandidate,
+  type GithubRepoListResult,
+  type GithubRepoSpec,
+  type LocalFolderCandidate,
+  type OsFolderPickerKind,
+} from "./sourceAccess.js";
+export {
   animateLogoReveal,
   createTheme,
   formatBytes,
