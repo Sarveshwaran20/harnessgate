@@ -354,6 +354,94 @@ function renderSweepRow(
   return out;
 }
 
+const IGNITION_GLYPHS = "░▒·∶⊹◇◈╳╱╲";
+const IGNITION_STAGES = [
+  "acquiring workspace optical lock",
+  "calibrating deterministic pulse",
+  "seeding neural tensor lattice",
+] as const;
+
+function renderIgnitionFrame(
+  frameIdx: number,
+  totalFrames: number,
+  totalCols: number,
+  theme: AnsiTheme,
+): string[] {
+  const cx = Math.floor(totalCols / 2);
+  const cy = 2.5;
+  const progress = totalFrames <= 1 ? 1 : frameIdx / (totalFrames - 1);
+  const waveRadius = progress * 10.5;
+  const splitSpan = Math.round(Math.max(0, (progress - 0.55) / 0.45) * (cx - 4));
+  const lines: string[] = [];
+
+  for (let rIdx = 0; rIdx < LOGO_ROWS.length; rIdx++) {
+    const logoRow = LOGO_ROWS[rIdx]!;
+    const maskText = `${logoRow.left}${logoRow.x}`;
+    let out = "  ";
+
+    for (let c = 2; c < totalCols; c++) {
+      const dx = (c - cx) / 5.4;
+      const dy = rIdx - cy;
+      const dist = Math.abs(dx) + Math.abs(dy);
+      const maskChar = maskText.charAt(c);
+
+      if (frameIdx <= 2) {
+        // Phase A: Optical crosshair lock converging toward center
+        const bracketDist = Math.max(4, Math.round((1 - frameIdx / 2) * 18) + 6);
+        const onCenterCross = (rIdx === 2 || rIdx === 3) && Math.abs(c - cx) <= 1;
+        if (onCenterCross && c === cx) {
+          out += `${theme.whiteBold}${frameIdx === 2 ? "◆" : "◈"}${theme.reset}`;
+        } else if ((rIdx === 1 || rIdx === 4) && c === cx) {
+          out += `${theme.aqua}│${theme.reset}`;
+        } else if ((rIdx === 2 || rIdx === 3) && Math.abs(c - cx) === bracketDist) {
+          out += `${theme.cyan}${c < cx ? "[" : "]"}${theme.reset}`;
+        } else if ((rIdx === 2 || rIdx === 3) && Math.abs(c - cx) < bracketDist && Math.abs(c - cx) > 2 && c % 4 === 0) {
+          out += `${theme.gray}·${theme.reset}`;
+        } else {
+          out += " ";
+        }
+      } else if (Math.abs(dist - waveRadius) < 0.72) {
+        // Phase B: Expanding diamond shockwave front
+        const ringGlyph =
+          frameIdx % 2 === 0
+            ? dist < 2.2 ? "◆" : "◈"
+            : "◇";
+        const color = dist < 3.5 ? theme.whiteBold : theme.aqua;
+        out += `${color}${ringGlyph}${theme.reset}`;
+      } else if (splitSpan > 0 && (rIdx === 2 || rIdx === 3) && Math.abs(c - cx) === splitSpan) {
+        // Phase C: Horizontal aperture emitters sweeping outward
+        out += `${theme.whiteBold}${c < cx ? "◀" : "▶"}${theme.reset}`;
+      } else if (dist < waveRadius && maskChar !== " " && (c + rIdx + frameIdx) % 3 !== 0) {
+        // Subtle cipher lattice seeded over target wordmark silhouettes
+        const gIdx = (c * 7 + rIdx * 13 + frameIdx * 5) % IGNITION_GLYPHS.length;
+        const color = progress > 0.72 ? theme.cyan : theme.gray;
+        out += `${color}${IGNITION_GLYPHS.charAt(gIdx)}${theme.reset}`;
+      } else if (dist < waveRadius && (c + rIdx * 3 + frameIdx) % 19 === 0) {
+        out += `${theme.gray}·${theme.reset}`;
+      } else {
+        out += " ";
+      }
+    }
+    lines.push(out);
+  }
+
+  // Symmetrical converging -> expanding divider line (stays width <= 70)
+  const halfRule = Math.min(33, Math.max(3, Math.round(progress * 33)));
+  const padLeft = " ".repeat(Math.max(2, 36 - halfRule));
+  const leftBar = "─".repeat(Math.max(0, halfRule - 1));
+  const rightBar = "─".repeat(Math.max(0, halfRule - 1));
+  const centerNode = frameIdx >= 3 ? `${theme.aqua}◈${theme.reset}` : `${theme.cyan}◇${theme.reset}`;
+  lines.push(`${padLeft}${theme.gray}${leftBar}${centerNode}${theme.gray}${rightBar}${theme.reset}`);
+
+  const stageText =
+    IGNITION_STAGES[
+      Math.min(IGNITION_STAGES.length - 1, Math.floor((frameIdx / totalFrames) * IGNITION_STAGES.length))
+    ]!;
+  const spin = SCAN_SPINNER[frameIdx % SCAN_SPINNER.length]!;
+  lines.push(`  ${theme.aqua}${spin}${theme.reset} ${theme.gray}${stageText}${theme.reset}`);
+  return lines;
+}
+
 export async function animateLogoReveal(
   version: string,
   theme: AnsiTheme,
@@ -388,6 +476,14 @@ export async function animateLogoReveal(
 
   process.stdout.write("\x1b[?25l");
   try {
+    // Stage 0: Pre-logo cyber optical lock-on & diamond shockwave pulse
+    const ignitionFrames = 9;
+    for (let f = 0; f < ignitionFrames; f++) {
+      writeFrame(renderIgnitionFrame(f, ignitionFrames, totalCols, theme), f === 0);
+      await sleep(46);
+    }
+
+    // Stage 1: Laser-decode sweep morphing seeded field into final SENTINELX wordmark
     const steps = 14;
     for (let step = 0; step <= steps; step++) {
       const beamX = Math.round((step / steps) * (totalCols + 2));
@@ -400,7 +496,7 @@ export async function animateLogoReveal(
         `${theme.gray}  ${"─".repeat(ruleLen)}${step < steps ? `${theme.cyan}▸` : ""}${theme.reset}`,
         `  ${theme.cyan}${spin}${theme.reset} ${theme.gray}${stageText}${theme.reset}`,
       ];
-      writeFrame(frameLines, step === 0);
+      writeFrame(frameLines, false);
       await sleep(36);
     }
 
