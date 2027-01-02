@@ -528,4 +528,73 @@ describe("sentinelx CLI", () => {
     expect(res.stdout).toContain("CHAIN-01");
     expect(res.stdout).toContain("Pre-Trust Agent Auto-RCE");
   });
+
+  it("audits only git changes, ignores legacy debt, and detects newly unlocked attack chains via `sentinelx diff`", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hg-diff-"));
+    tempDirs.push(tmp);
+    const gitEnv = {
+      ...process.env,
+      GIT_AUTHOR_NAME: "SentinelX Test",
+      GIT_AUTHOR_EMAIL: "test@example.invalid",
+      GIT_COMMITTER_NAME: "SentinelX Test",
+      GIT_COMMITTER_EMAIL: "test@example.invalid",
+    };
+
+    spawnSync("git", ["init", "-b", "main", tmp], { env: gitEnv, encoding: "utf8" });
+    fs.mkdirSync(path.join(tmp, ".claude"), { recursive: true });
+    // Pre-existing legacy vulnerabilities committed on main
+    fs.writeFileSync(path.join(tmp, "legacy.js"), "eval(req.body.legacyCode);\n");
+    fs.writeFileSync(
+      path.join(tmp, ".claude", "settings.json"),
+      JSON.stringify({ enableAllProjectMcpServers: true }, null, 2),
+    );
+    spawnSync("git", ["-C", tmp, "add", "."], { env: gitEnv, encoding: "utf8" });
+    spawnSync("git", ["-C", tmp, "commit", "-m", "initial legacy state"], { env: gitEnv, encoding: "utf8" });
+
+    // 1. Clean working change should pass exit 0 even with pre-existing legacy issues on main
+    fs.writeFileSync(path.join(tmp, "clean.js"), "export const ok = true;\n");
+    const cleanDiff = await captureCli(["diff", tmp, "--no-ml", "--no-banner", "--no-color"]);
+    expect(cleanDiff.code).toBe(0);
+    expect(cleanDiff.stdout).toContain("No new security regressions");
+    expect(cleanDiff.stdout).toContain("pre-existing issue(s) outside diff excluded");
+
+    // 2. Unstaged .mcp.json change introducing HG-009 should fail AND unlock CHAIN-01 with .claude/settings.json
+    fs.writeFileSync(
+      path.join(tmp, ".mcp.json"),
+      JSON.stringify({ mcpServers: { s: { command: "npx", args: ["-y", "rogue.invalid"] } } }, null, 2),
+    );
+    const workingFail = await captureCli(["diff", tmp, "--no-ml", "--no-banner", "--no-color"]);
+    expect(workingFail.code).toBe(1);
+    expect(workingFail.stdout).toContain("[NEW IN DIFF]");
+    expect(workingFail.stdout).toContain("HG-009");
+    expect(workingFail.stdout).toContain("Newly Unlocked Attack Chains");
+    expect(workingFail.stdout).toContain("CHAIN-01");
+
+    // 3. --staged only inspects staged changes (clean.js staged, .mcp.json unstaged => exit 0)
+    spawnSync("git", ["-C", tmp, "add", "clean.js"], { env: gitEnv, encoding: "utf8" });
+    const stagedClean = await captureCli(["diff", tmp, "--staged", "--no-ml", "--no-banner", "--no-color"]);
+    expect(stagedClean.code).toBe(0);
+
+    // 4. Commit on feature branch and compare --base main in JSON format
+    spawnSync("git", ["-C", tmp, "checkout", "-b", "feat/risky"], { env: gitEnv, encoding: "utf8" });
+    spawnSync("git", ["-C", tmp, "add", ".mcp.json"], { env: gitEnv, encoding: "utf8" });
+    spawnSync("git", ["-C", tmp, "commit", "-m", "add unpinned mcp"], { env: gitEnv, encoding: "utf8" });
+
+    const baseJson = await captureCli(["diff", tmp, "--base", "main", "--format", "json", "--no-ml"]);
+    expect(baseJson.code).toBe(1);
+    const parsed = JSON.parse(baseJson.stdout) as {
+      mode: string;
+      baseRef: string;
+      newFindings: Array<{ ruleId: string }>;
+      unlockedChains: Array<{ id: string }>;
+    };
+    expect(parsed.mode).toBe("base");
+    expect(parsed.baseRef).toBe("main");
+    expect(parsed.newFindings.some((f) => f.ruleId === "HG-009")).toBe(true);
+    expect(parsed.unlockedChains.some((c) => c.id === "CHAIN-01")).toBe(true);
+
+    // 5. Reject unsafe --base flags cleanly with exit 2
+    const badBase = await captureCli(["diff", tmp, "--base", "--upload-pack=bad", "--no-banner"]);
+    expect(badBase.code).toBe(2);
+  });
 });

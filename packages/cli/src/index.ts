@@ -11,12 +11,23 @@ export {
   type FailOnThreshold,
   type OutputFormat,
   type ParsedDoctorOptions,
+  type ParsedDiffOptions,
   type ParsedFixOptions,
   type ParsedGuardOptions,
   type ParsedRulesOptions,
   type ParsedScanOptions,
   type ParsedUndoOptions,
 } from "./cli.js";
+export {
+  collectGitDiffScope,
+  filterDiffScanResult,
+  findingHitsDiffScope,
+  isValidGitRef,
+  type DiffMode,
+  type DiffSecurityReport,
+  type GitDiffOptions,
+  type GitDiffScope,
+} from "./diff.js";
 export { applySafeFixes, planSafeFixes, type FixPlanResult, type PlannedFixEdit } from "./fix.js";
 export {
   applyApprovedAiProposals,

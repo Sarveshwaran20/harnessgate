@@ -21,6 +21,11 @@ import {
   generateAiFixProposals,
   undoLastAiPatch,
 } from "./aiFixer.js";
+import {
+  collectGitDiffScope,
+  filterDiffScanResult,
+  type GitDiffScope,
+} from "./diff.js";
 import { getGuardStatus, installPreCommitGuard, removePreCommitGuard } from "./guard.js";
 import { renderHtmlReport, renderMarkdownReport } from "./report.js";
 import { runWatchMode, type WatchOptions } from "./watch.js";
@@ -114,6 +119,22 @@ export interface ParsedGuardOptions {
   noColor: boolean;
 }
 
+export interface ParsedDiffOptions {
+  targetPath: string;
+  staged: boolean;
+  baseRef?: string | undefined;
+  format: "table" | "json" | "sarif";
+  minSeverity?: Severity | undefined;
+  failOn: FailOnThreshold;
+  ignoreRules: string[];
+  maxFileBytes: number;
+  noInlineSuppressions: boolean;
+  disableMl: boolean;
+  withFix: boolean;
+  noBanner: boolean;
+  noColor: boolean;
+}
+
 const SEVERITY_RANK: Record<Severity, number> = {
   info: 0,
   low: 1,
@@ -145,6 +166,7 @@ export function getHelpText(noColor = false, noBanner = false): string {
       "  sentinelx                             Launch interactive CLI menu (in terminal)",
       "  sentinelx interactive                 Launch interactive CLI menu",
       "  sentinelx scan [path] [options]       Scan repository configs & vibe code",
+      "  sentinelx diff [path] [options]       Scan only git changes & newly unlocked chains",
       "  sentinelx fix [path] [--apply]        Preview or apply safe AI security fixes",
       "  sentinelx undo [path]                 Roll back the latest AI fix backup",
       "  sentinelx watch [path] [options]      Live file-watcher security watchdog",
@@ -194,10 +216,11 @@ function takeFlagValue(argv: string[], idx: number, flag: string): { value: stri
 }
 
 export function parseCliArgs(argv: string[]): {
-  action: "help" | "version" | "scan" | "rules" | "doctor" | "fix" | "undo" | "watch" | "guard" | "interactive";
+  action: "help" | "version" | "scan" | "diff" | "rules" | "doctor" | "fix" | "undo" | "watch" | "guard" | "interactive";
   noColor?: boolean;
   noBanner?: boolean;
   options?: ParsedScanOptions;
+  diffOptions?: ParsedDiffOptions;
   rulesOptions?: ParsedRulesOptions;
   doctorOptions?: ParsedDoctorOptions;
   fixOptions?: ParsedFixOptions;
@@ -490,9 +513,128 @@ export function parseCliArgs(argv: string[]): {
     };
   }
 
+  if (command === "diff") {
+    let targetPath: string | undefined;
+    let staged = false;
+    let baseRef: string | undefined;
+    let format: "table" | "json" | "sarif" = "table";
+    let minSeverity: Severity | undefined;
+    let failOn: FailOnThreshold = "high";
+    const ignoreRules: string[] = [];
+    let maxFileBytes = DEFAULT_MAX_FILE_BYTES;
+    let noInlineSuppressions = false;
+    let disableMl = false;
+    let withFix = false;
+    let noBanner = false;
+    let noColor = false;
+
+    for (let i = 1; i < argv.length; i++) {
+      const arg = argv[i]!;
+      if (!arg.startsWith("-")) {
+        if (targetPath !== undefined) throw new CliUsageError(`Unexpected extra argument "${arg}".`);
+        targetPath = arg;
+        continue;
+      }
+      const flagName = arg.includes("=") ? arg.slice(0, arg.indexOf("=")) : arg;
+      switch (flagName) {
+        case "--staged":
+        case "--cached":
+          if (arg.includes("=")) throw new CliUsageError(`${flagName} does not take a value.`);
+          staged = true;
+          break;
+        case "--base": {
+          const { value, nextIdx } = takeFlagValue(argv, i, "--base");
+          i = nextIdx;
+          if (!value.trim()) throw new CliUsageError("--base requires a git branch/commit reference.");
+          baseRef = value.trim();
+          break;
+        }
+        case "--format": {
+          const { value, nextIdx } = takeFlagValue(argv, i, "--format");
+          i = nextIdx;
+          if (value !== "table" && value !== "json" && value !== "sarif") {
+            throw new CliUsageError(`Invalid --format "${value}" for diff. Expected table, json, or sarif.`);
+          }
+          format = value;
+          break;
+        }
+        case "--min-severity": {
+          const { value, nextIdx } = takeFlagValue(argv, i, "--min-severity");
+          i = nextIdx;
+          if (!VALID_SEVERITIES.has(value)) throw new CliUsageError(`Invalid --min-severity "${value}".`);
+          minSeverity = value as Severity;
+          break;
+        }
+        case "--fail-on": {
+          const { value, nextIdx } = takeFlagValue(argv, i, "--fail-on");
+          i = nextIdx;
+          if (value !== "none" && !VALID_SEVERITIES.has(value)) throw new CliUsageError(`Invalid --fail-on "${value}".`);
+          failOn = value as FailOnThreshold;
+          break;
+        }
+        case "--ignore-rule": {
+          const { value, nextIdx } = takeFlagValue(argv, i, "--ignore-rule");
+          i = nextIdx;
+          if (!value.trim()) throw new CliUsageError("--ignore-rule requires a non-empty rule ID.");
+          ignoreRules.push(value.trim());
+          break;
+        }
+        case "--max-file-bytes": {
+          const { value, nextIdx } = takeFlagValue(argv, i, "--max-file-bytes");
+          i = nextIdx;
+          const parsed = Number(value);
+          if (!Number.isInteger(parsed) || parsed <= 0) {
+            throw new CliUsageError(`Invalid --max-file-bytes "${value}".`);
+          }
+          maxFileBytes = parsed;
+          break;
+        }
+        case "--no-inline-suppressions":
+          noInlineSuppressions = true;
+          break;
+        case "--no-ml":
+          disableMl = true;
+          break;
+        case "--deep":
+        case "--vibe":
+          // diff always enables project context so code + AI config changes are checked
+          break;
+        case "--fix":
+          withFix = true;
+          break;
+        case "--no-banner":
+          noBanner = true;
+          break;
+        case "--no-color":
+          noColor = true;
+          break;
+        default:
+          throw new CliUsageError(`Unknown flag "${flagName}".`);
+      }
+    }
+    return {
+      action: "diff",
+      diffOptions: {
+        targetPath: targetPath ?? ".",
+        staged,
+        baseRef,
+        format,
+        minSeverity,
+        failOn,
+        ignoreRules,
+        maxFileBytes,
+        noInlineSuppressions,
+        disableMl,
+        withFix,
+        noBanner,
+        noColor,
+      },
+    };
+  }
+
   if (command !== "scan") {
     throw new CliUsageError(
-      `Unknown command "${command}". Expected "scan", "fix", "undo", "watch", "guard", "rules", or "doctor".`,
+      `Unknown command "${command}". Expected "scan", "diff", "fix", "undo", "watch", "guard", "rules", or "doctor".`,
     );
   }
 
@@ -1226,21 +1368,22 @@ async function runInteractiveWizard(
       "Commands",
       [
         { key: "1", label: "Scan target", hint: "local folder or GitHub" },
-        { key: "2", label: "Export report", hint: "HTML / Markdown" },
-        { key: "3", label: "Fix with AI", hint: "preview & approve" },
-        { key: "4", label: "Undo last fix", hint: "restore backup" },
-        { key: "5", label: "Watch live", hint: "on-save checks" },
-        { key: "6", label: "Git guard", hint: "pre-commit hook" },
-        { key: "7", label: "Rules", hint: "HG-001..HG-019" },
-        { key: "8", label: "Doctor", hint: "ONNX diagnostics" },
-        { key: "9", label: "Exit" },
+        { key: "2", label: "Git diff gate", hint: "scan changed lines only" },
+        { key: "3", label: "Export report", hint: "HTML / Markdown" },
+        { key: "4", label: "Fix with AI", hint: "preview & approve" },
+        { key: "5", label: "Undo last fix", hint: "restore backup" },
+        { key: "6", label: "Watch live", hint: "on-save checks" },
+        { key: "7", label: "Git guard", hint: "pre-commit hook" },
+        { key: "8", label: "Rules", hint: "HG-001..HG-019" },
+        { key: "9", label: "Doctor", hint: "ONNX diagnostics" },
+        { key: "0", label: "Exit" },
       ],
       theme,
     ),
   );
   io.stdout("");
 
-  const choice = (await ask("  Select [1-9] (1): ")).trim() || "1";
+  const choice = (await ask("  Select [0-9] (1): ")).trim() || "1";
   const flagArgs = [...(noColor ? ["--no-color"] : []), "--no-banner"];
 
   switch (choice) {
@@ -1284,6 +1427,33 @@ async function runInteractiveWizard(
     }
     case "2": {
       const resolved = await promptTargetSource(ask, io, theme, {
+        allowGithub: false,
+        purpose: "read-only",
+        canLaunchGuiPicker,
+      });
+      if (resolved.status === "cancelled") return 0;
+      if (resolved.status === "error") {
+        io.stderr(resolved.message);
+        return 2;
+      }
+      if (resolved.kind !== "local") return 2;
+
+      const scopeAns = (
+        await ask("  Diff scope [1=working, 2=staged, 3=base branch] (1): ")
+      )
+        .trim()
+        .toLowerCase();
+      const diffArgs = ["diff", resolved.targetPath, "--fail-on", "none", ...flagArgs];
+      if (scopeAns === "2" || scopeAns === "staged") {
+        diffArgs.push("--staged");
+      } else if (scopeAns === "3" || scopeAns === "base") {
+        const baseRef = (await ask("  Base branch/ref [main]: ")).trim() || "main";
+        diffArgs.push("--base", baseRef);
+      }
+      return runCli(diffArgs, io);
+    }
+    case "3": {
+      const resolved = await promptTargetSource(ask, io, theme, {
         allowGithub: true,
         purpose: "read-only",
         canLaunchGuiPicker,
@@ -1306,7 +1476,7 @@ async function runInteractiveWizard(
         io,
       );
     }
-    case "3": {
+    case "4": {
       const resolved = await promptTargetSource(ask, io, theme, {
         allowGithub: false,
         purpose: "read-write",
@@ -1320,7 +1490,7 @@ async function runInteractiveWizard(
       if (resolved.kind !== "local") return 2;
       return runCli(["fix", resolved.targetPath, "--deep", ...flagArgs], io);
     }
-    case "4": {
+    case "5": {
       const resolved = await promptTargetSource(ask, io, theme, {
         allowGithub: false,
         purpose: "read-write",
@@ -1334,7 +1504,7 @@ async function runInteractiveWizard(
       if (resolved.kind !== "local") return 2;
       return runCli(["undo", resolved.targetPath, "--deep", ...flagArgs], io);
     }
-    case "5": {
+    case "6": {
       const resolved = await promptTargetSource(ask, io, theme, {
         allowGithub: false,
         purpose: "read-only",
@@ -1348,7 +1518,7 @@ async function runInteractiveWizard(
       if (resolved.kind !== "local") return 2;
       return runCli(["watch", resolved.targetPath, "--deep", ...flagArgs], io);
     }
-    case "6": {
+    case "7": {
       const resolved = await promptTargetSource(ask, io, theme, {
         allowGithub: false,
         purpose: "read-write",
@@ -1365,14 +1535,14 @@ async function runInteractiveWizard(
         .toLowerCase() || "install";
       return runCli(["guard", actionAns, resolved.targetPath, ...flagArgs], io);
     }
-    case "7":
-      return runCli(["rules", ...flagArgs], io);
     case "8":
-      return runCli(["doctor", ...flagArgs], io);
+      return runCli(["rules", ...flagArgs], io);
     case "9":
+      return runCli(["doctor", ...flagArgs], io);
+    case "0":
       return 0;
     default:
-      io.stderr(`Unknown option "${sanitizeText(choice)}". Expected 1-9.`);
+      io.stderr(`Unknown option "${sanitizeText(choice)}". Expected 0-9.`);
       return 2;
   }
 }
@@ -1645,6 +1815,249 @@ async function runUndoWorkflow(
   return 0;
 }
 
+async function runDiffWorkflow(
+  dOpts: ParsedDiffOptions,
+  io: CliIo,
+  interactiveTty: boolean,
+): Promise<number> {
+  const theme = createTheme(dOpts.noColor);
+  const shouldAnimate = interactiveTty && !dOpts.noBanner && dOpts.format === "table";
+
+  let scope: GitDiffScope;
+  try {
+    scope = collectGitDiffScope(dOpts.targetPath, {
+      staged: dOpts.staged,
+      baseRef: dOpts.baseRef,
+    });
+  } catch (err) {
+    io.stderr(`Fatal error: ${sanitizeText(err instanceof Error ? err.message : String(err))}`);
+    return 2;
+  }
+
+  const modeLabel =
+    scope.mode === "base" && scope.baseRef
+      ? `${scope.baseRef}...HEAD`
+      : scope.mode === "staged"
+        ? "staged changes"
+        : "working changes + untracked";
+
+  if (scope.changedFiles.length === 0) {
+    const emptyReport = {
+      schemaVersion: "1.0.0",
+      targetPath: dOpts.targetPath,
+      mode: scope.mode,
+      ...(scope.baseRef ? { baseRef: scope.baseRef } : {}),
+      changedFiles: [],
+      addedLineCount: 0,
+      scannedFileCount: 0,
+      newFindings: [],
+      suppressedInDiff: [],
+      unlockedChains: [],
+      preExistingCount: 0,
+    };
+    if (dOpts.format === "json") {
+      io.stdout(JSON.stringify(emptyReport, null, 2));
+      return 0;
+    }
+    if (dOpts.format === "sarif") {
+      const emptyScan: ScanResult = {
+        schemaVersion: "1.0.0",
+        scanMode: "project",
+        scannedFileCount: 0,
+        skippedFiles: [],
+        graph: {
+          harnesses: {
+            "claude-code": [],
+            codex: [],
+            cursor: [],
+            copilot: [],
+            opencode: [],
+            "gemini-cli": [],
+            generic: [],
+          },
+        },
+        findings: [],
+        suppressedCount: 0,
+      };
+      io.stdout(JSON.stringify(toSarif(emptyScan), null, 2));
+      return 0;
+    }
+    const out: string[] = [];
+    if (!dOpts.noBanner) {
+      out.push(renderLogoBanner(CLI_VERSION, theme));
+      out.push("");
+    }
+    out.push(
+      renderBoxSection(
+        "Git Diff Security Gate",
+        [
+          `Mode:    ${modeLabel}`,
+          `Target:  ${sanitizeText(dOpts.targetPath)}`,
+          "Status:  No modified or untracked files in git diff — 0 security regressions.",
+        ],
+        theme,
+      ),
+    );
+    io.stdout(out.join("\n"));
+    return 0;
+  }
+
+  const start = performance.now();
+  let scanned;
+  try {
+    scanned = await runWithAsciiAnimation(
+      shouldAnimate,
+      theme,
+      async (setPhase) => {
+        setPhase(`Auditing ${scope.changedFiles.length} changed file(s) across repo context...`);
+        return collectAndScanTarget(dOpts.targetPath, {
+          maxFileBytes: dOpts.maxFileBytes,
+          deep: true,
+          ignoreRules: dOpts.ignoreRules,
+          noInlineSuppressions: dOpts.noInlineSuppressions,
+          disableMl: dOpts.disableMl,
+        });
+      },
+      "scan",
+    );
+  } catch (err) {
+    io.stderr(`Fatal error: ${sanitizeText(err instanceof Error ? err.message : String(err))}`);
+    return 2;
+  }
+
+  const elapsedMs = performance.now() - start;
+  const diffReport = filterDiffScanResult(scanned.result, scope);
+  const displayedNewFindings = dOpts.minSeverity
+    ? diffReport.newFindings.filter((f) => meetsSeverity(f.severity, dOpts.minSeverity!))
+    : diffReport.newFindings;
+
+  if (dOpts.format === "json") {
+    io.stdout(
+      JSON.stringify(
+        {
+          schemaVersion: "1.0.0",
+          targetPath: dOpts.targetPath,
+          ...diffReport,
+          newFindings: displayedNewFindings,
+        },
+        null,
+        2,
+      ),
+    );
+  } else if (dOpts.format === "sarif") {
+    const sarifScan: ScanResult = {
+      ...scanned.result,
+      findings: displayedNewFindings,
+      ...(diffReport.unlockedChains.length > 0 ? { attackChains: diffReport.unlockedChains } : {}),
+    };
+    io.stdout(JSON.stringify(toSarif(sarifScan), null, 2));
+  } else {
+    const out: string[] = [];
+    if (!dOpts.noBanner) {
+      out.push(renderLogoBanner(CLI_VERSION, theme));
+      out.push("");
+    }
+
+    if (displayedNewFindings.length === 0) {
+      const okMsg = theme.enabled
+        ? `${theme.green}${theme.bold}[OK]${theme.reset} No new security regressions detected inside changed diff lines.`
+        : "[OK] No new security regressions detected inside changed diff lines.";
+      out.push(okMsg);
+    } else {
+      for (const f of displayedNewFindings) {
+        const badge = formatSeverityBadge(f.severity, theme);
+        const loc = `${f.location.file}:${f.location.line}:${f.location.column}`;
+        const tag = theme.enabled ? `${theme.yellow}[NEW IN DIFF]${theme.reset}` : "[NEW IN DIFF]";
+        out.push(`${badge} ${f.ruleId} (${f.category})  ${loc}  ${tag}`);
+        out.push(`  ${sanitizeText(f.message)}`);
+        if (f.evidence) {
+          out.push(`  Evidence: ${sanitizeText(f.evidence)}`);
+        }
+        out.push(`  Fix:      ${sanitizeText(f.remediation)}`);
+      }
+    }
+
+    out.push("");
+    const fileRows = scope.changedFiles.slice(0, 20).map((f) => {
+      const count = diffReport.newFindings.filter((item) => item.location.file === f).length;
+      const lineSpec = scope.changedLinesByFile.get(f);
+      const lineDesc = lineSpec === "all" ? "new file" : `${lineSpec?.size ?? 0} line(s) touched`;
+      const badge = count > 0 ? `${count} new issue(s)` : "clean";
+      return `- ${sanitizeText(f)} (${lineDesc})  [${badge}]`;
+    });
+    if (scope.changedFiles.length > 20) {
+      fileRows.push(`... and ${scope.changedFiles.length - 20} more changed file(s)`);
+    }
+    out.push(renderBoxSection(`Changed Files (${scope.changedFiles.length})`, fileRows, theme));
+
+    if (diffReport.unlockedChains.length > 0) {
+      out.push("");
+      const chainRows: string[] = [];
+      for (const ch of diffReport.unlockedChains) {
+        chainRows.push(`${ch.id} [${ch.severity.toUpperCase()}]  ${sanitizeText(ch.title)}`);
+        for (let i = 0; i < ch.steps.length; i++) {
+          const st = ch.steps[i]!;
+          const prefix = i === 0 ? "  Path:     " : `  ${" ".repeat(Math.min(10, 8 + i * 2))}└─> `;
+          chainRows.push(`${prefix}${sanitizeText(st.file)}:${st.line} [${st.ruleId}]`);
+        }
+        chainRows.push(`  Break at: ${sanitizeText(ch.breakerFix)}`);
+      }
+      out.push(
+        renderBoxSection(
+          `Newly Unlocked Attack Chains (${diffReport.unlockedChains.length})`,
+          chainRows,
+          theme,
+        ),
+      );
+    }
+
+    out.push("");
+    const counts: Record<Severity, number> = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
+    for (const f of diffReport.newFindings) {
+      counts[f.severity]++;
+    }
+    const verdict = getRiskVerdict(counts, diffReport.newFindings.length, theme);
+    out.push(
+      renderBoxSection(
+        "Git Diff Security Gate",
+        [
+          `Verdict:     ${verdict.label}  -- ${verdict.hint}`,
+          `Mode:        ${modeLabel} (${scope.changedFiles.length} file(s), +${scope.addedLineCount} line(s))`,
+          `Diff Issues: CRIT=${counts.critical}  HIGH=${counts.high}  MED=${counts.medium}  LOW=${counts.low}  INFO=${counts.info}`,
+          `Baseline:    ${diffReport.preExistingCount} pre-existing issue(s) outside diff excluded; ${diffReport.suppressedInDiff.length} suppressed in diff.`,
+          `Timing:      ${elapsedMs.toFixed(1)} ms | fail-on=${dOpts.failOn}`,
+        ],
+        theme,
+      ),
+    );
+    io.stdout(out.join("\n"));
+  }
+
+  if (dOpts.withFix && dOpts.format === "table" && diffReport.newFindings.length > 0) {
+    io.stdout("");
+    await runAiFixWorkflow(
+      {
+        targetPath: dOpts.targetPath,
+        apply: false,
+        deep: true,
+        maxFileBytes: dOpts.maxFileBytes,
+        noBanner: true,
+        noColor: dOpts.noColor,
+      },
+      io,
+      interactiveTty,
+    );
+  }
+
+  if (dOpts.failOn === "none") {
+    return 0;
+  }
+  const thresholdMet = diffReport.newFindings.some((f) =>
+    meetsSeverity(f.severity, dOpts.failOn as Severity),
+  );
+  return thresholdMet ? 1 : 0;
+}
+
 export async function runCli(
   argv: string[],
   io: CliIo = {
@@ -1696,6 +2109,10 @@ export async function runCli(
 
   if (parsed.action === "undo") {
     return runUndoWorkflow(parsed.undoOptions!, io, interactiveTty);
+  }
+
+  if (parsed.action === "diff") {
+    return runDiffWorkflow(parsed.diffOptions!, io, interactiveTty);
   }
 
   if (parsed.action === "watch") {
