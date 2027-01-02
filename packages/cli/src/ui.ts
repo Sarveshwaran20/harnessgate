@@ -308,137 +308,176 @@ function buildRadarWave(tick: number, width: number, fillChar = "█", trailChar
   return bar;
 }
 
-const SCRAMBLE_GLYPHS = ["░", "▒", "▓", "╳", "◈", "·"] as const;
-
-function renderSweepRow(
-  rowIdx: number,
-  row: (typeof LOGO_ROWS)[number],
-  beamX: number,
-  tick: number,
-  theme: AnsiTheme,
-): string {
-  const full = `${row.left}${row.x}`;
-  const splitIdx = row.left.length;
-  let out = "";
-  let currentColor = "";
-
-  const pushStyled = (color: string, ch: string) => {
-    if (color !== currentColor) {
-      if (currentColor) out += theme.reset;
-      if (color) out += color;
-      currentColor = color;
-    }
-    out += ch;
-  };
-
-  for (let col = 0; col < full.length; col++) {
-    const ch = full[col]!;
-    if (col < 2 || ch === " ") {
-      pushStyled("", ch);
-      continue;
-    }
-    if (col < beamX - 2) {
-      const targetColor = col < splitIdx ? `${theme[row.color]}${theme.bold}` : `${theme[row.xColor]}${theme.bold}`;
-      pushStyled(targetColor, ch);
-    } else if (col <= beamX) {
-      const beamGlyph = col === beamX ? "▓" : ch;
-      pushStyled(theme.whiteBold, beamGlyph);
-    } else if (col <= beamX + 10) {
-      const glyph = SCRAMBLE_GLYPHS[(col + rowIdx * 3 + tick * 5) % SCRAMBLE_GLYPHS.length]!;
-      pushStyled(theme.gray, glyph);
-    } else {
-      pushStyled("", " ");
-    }
-  }
-  if (currentColor) out += theme.reset;
-  return out;
-}
-
-const IGNITION_GLYPHS = "░▒·∶⊹◇◈╳╱╲";
-const IGNITION_STAGES = [
-  "acquiring workspace optical lock",
-  "calibrating deterministic pulse",
-  "seeding neural tensor lattice",
+const DRAGON_WINGS_UP = [
+  "      /\\   /\\      /\\   ",
+  "  ___/  \\_/  \\__  / o\\  ",
+  "<=___   /\\__/\\  \\/  \\_> ",
+  "     \\_/      \\____/    ",
+  "       //   \\\\          ",
+  "      (/     \\)         ",
 ] as const;
 
-function renderIgnitionFrame(
+const DRAGON_WINGS_DOWN = [
+  "                   /\\   ",
+  "  ___     ____    / o\\  ",
+  "<=___\\___/    \\__/  \\_> ",
+  "     /  /\\__/\\___/      ",
+  "    / _/    \\\\          ",
+  "   (_/       \\)         ",
+] as const;
+
+const FIRE_CHARS_HOT = ["*", "=", "✦", "~"] as const;
+const FIRE_CHARS_MID = ["~", "≈", "^", "*"] as const;
+const FIRE_CHARS_TIP = ["░", "^", "~", "·"] as const;
+
+const DRAGON_STAGES = [
+  "sealed payload shield detected",
+  "dragon swoop — igniting cover",
+  "burning armor off wordmark",
+  "cooling embers — exposing engine",
+] as const;
+
+function renderDragonBurnFrame(
   frameIdx: number,
   totalFrames: number,
   totalCols: number,
   theme: AnsiTheme,
 ): string[] {
-  const cx = Math.floor(totalCols / 2);
-  const cy = 2.5;
   const progress = totalFrames <= 1 ? 1 : frameIdx / (totalFrames - 1);
-  const waveRadius = progress * 10.5;
-  const splitSpan = Math.round(Math.max(0, (progress - 0.55) / 0.45) * (cx - 4));
+  // Dragon enters from left (-14) and flies completely clear off the right (+74)
+  const dragonLeft = Math.round(-14 + progress * 88);
+  const mouthX = dragonLeft + 22;
+  const burnFrontX = dragonLeft + 18;
+  const wingsUp = Math.floor(frameIdx / 2) % 2 === 0;
+  const sprite = wingsUp ? DRAGON_WINGS_UP : DRAGON_WINGS_DOWN;
   const lines: string[] = [];
 
   for (let rIdx = 0; rIdx < LOGO_ROWS.length; rIdx++) {
-    const logoRow = LOGO_ROWS[rIdx]!;
-    const maskText = `${logoRow.left}${logoRow.x}`;
+    const row = LOGO_ROWS[rIdx]!;
+    const full = `${row.left}${row.x}`;
+    const splitIdx = row.left.length;
+    const spriteRow = sprite[rIdx]!;
     let out = "  ";
+    let currentColor = "";
 
-    for (let c = 2; c < totalCols; c++) {
-      const dx = (c - cx) / 5.4;
-      const dy = rIdx - cy;
-      const dist = Math.abs(dx) + Math.abs(dy);
-      const maskChar = maskText.charAt(c);
+    const pushStyled = (color: string, ch: string) => {
+      if (color !== currentColor) {
+        if (currentColor) out += theme.reset;
+        if (color) out += color;
+        currentColor = color;
+      }
+      out += ch;
+    };
 
-      if (frameIdx <= 2) {
-        // Phase A: Optical crosshair lock converging toward center
-        const bracketDist = Math.max(4, Math.round((1 - frameIdx / 2) * 18) + 6);
-        const onCenterCross = (rIdx === 2 || rIdx === 3) && Math.abs(c - cx) <= 1;
-        if (onCenterCross && c === cx) {
-          out += `${theme.whiteBold}${frameIdx === 2 ? "◆" : "◈"}${theme.reset}`;
-        } else if ((rIdx === 1 || rIdx === 4) && c === cx) {
-          out += `${theme.aqua}│${theme.reset}`;
-        } else if ((rIdx === 2 || rIdx === 3) && Math.abs(c - cx) === bracketDist) {
-          out += `${theme.cyan}${c < cx ? "[" : "]"}${theme.reset}`;
-        } else if ((rIdx === 2 || rIdx === 3) && Math.abs(c - cx) < bracketDist && Math.abs(c - cx) > 2 && c % 4 === 0) {
-          out += `${theme.gray}·${theme.reset}`;
-        } else {
-          out += " ";
+    for (let col = 2; col < totalCols; col++) {
+      // 1) Flying dragon sprite on top layer when visible inside [2, totalCols)
+      const sCol = col - dragonLeft;
+      if (sCol >= 0 && sCol < spriteRow.length) {
+        const sCh = spriteRow.charAt(sCol);
+        if (sCh !== " ") {
+          if (sCh === "o") {
+            pushStyled(`${theme.yellow}${theme.bold}`, sCh);
+          } else if (sCh === ">" || sCh === "<") {
+            pushStyled(`${theme.orange}${theme.bold}`, sCh);
+          } else if (rIdx <= 1 && sCol >= 18) {
+            pushStyled(`${theme.orange}${theme.bold}`, sCh);
+          } else {
+            pushStyled(`${theme.red}${theme.bold}`, sCh);
+          }
+          continue;
         }
-      } else if (Math.abs(dist - waveRadius) < 0.72) {
-        // Phase B: Expanding diamond shockwave front
-        const ringGlyph =
-          frameIdx % 2 === 0
-            ? dist < 2.2 ? "◆" : "◈"
-            : "◇";
-        const color = dist < 3.5 ? theme.whiteBold : theme.aqua;
-        out += `${color}${ringGlyph}${theme.reset}`;
-      } else if (splitSpan > 0 && (rIdx === 2 || rIdx === 3) && Math.abs(c - cx) === splitSpan) {
-        // Phase C: Horizontal aperture emitters sweeping outward
-        out += `${theme.whiteBold}${c < cx ? "◀" : "▶"}${theme.reset}`;
-      } else if (dist < waveRadius && maskChar !== " " && (c + rIdx + frameIdx) % 3 !== 0) {
-        // Subtle cipher lattice seeded over target wordmark silhouettes
-        const gIdx = (c * 7 + rIdx * 13 + frameIdx * 5) % IGNITION_GLYPHS.length;
-        const color = progress > 0.72 ? theme.cyan : theme.gray;
-        out += `${color}${IGNITION_GLYPHS.charAt(gIdx)}${theme.reset}`;
-      } else if (dist < waveRadius && (c + rIdx * 3 + frameIdx) % 19 === 0) {
-        out += `${theme.gray}·${theme.reset}`;
+      }
+
+      // 2) Roaring ASCII flame cone blasting rightward from dragon mouth onto cover
+      const dx = col - mouthX;
+      if (dx >= 1 && dx <= 17 && mouthX >= 0 && mouthX < totalCols + 4) {
+        const spread = 0.55 + dx * 0.21;
+        const dy = Math.abs(rIdx - 2.35);
+        const edgeJitter = ((col * 3 + rIdx * 7 + frameIdx * 5) % 10) / 14;
+        if (dy <= spread - (dx > 12 ? edgeJitter : 0)) {
+          const seed = col * 5 + rIdx * 11 + frameIdx * 3;
+          if (dx <= 4) {
+            pushStyled(theme.whiteBold, FIRE_CHARS_HOT[seed % FIRE_CHARS_HOT.length]!);
+          } else if (dx <= 8) {
+            pushStyled(`${theme.yellow}${theme.bold}`, FIRE_CHARS_MID[seed % FIRE_CHARS_MID.length]!);
+          } else if (dx <= 13) {
+            pushStyled(theme.orange, FIRE_CHARS_MID[seed % FIRE_CHARS_MID.length]!);
+          } else {
+            pushStyled(theme.red, FIRE_CHARS_TIP[seed % FIRE_CHARS_TIP.length]!);
+          }
+          continue;
+        }
+      }
+
+      // 3) Armored dark cover slowly burning away into glowing embers -> final SENTINELX logo
+      const logoCh = full.charAt(col);
+      const jagged = (rIdx * 5 + col * 3 + Math.floor(frameIdx / 2)) % 3;
+      const burnDepth = burnFrontX - col - jagged;
+
+      if (burnDepth < -4) {
+        // Unburned dark cover hiding the logo
+        const plateChar =
+          rIdx === 0 || rIdx === 5
+            ? (col % 6 === 2 ? "▓" : "▒")
+            : (rIdx + col) % 4 === 0
+              ? "▒"
+              : "▓";
+        pushStyled(theme.gray, plateChar);
+      } else if (burnDepth < -2) {
+        // Cover heating up on the scorch boundary
+        pushStyled(theme.red, (col + rIdx + frameIdx) % 2 === 0 ? "▓" : "▒");
+      } else if (burnDepth < 0) {
+        // Shield disintegrating in fire sparks
+        const ashCh = (col + frameIdx) % 3 === 0 ? "*" : "░";
+        pushStyled(burnDepth < -1 ? theme.orange : `${theme.yellow}${theme.bold}`, ashCh);
+      } else if (burnDepth < 3) {
+        // Newly exposed SENTINELX glyphs still glowing amber-white with falling sparks
+        if (logoCh !== " ") {
+          pushStyled(burnDepth < 1.5 ? theme.whiteBold : `${theme.yellow}${theme.bold}`, logoCh);
+        } else {
+          const spark = (col * 7 + rIdx * 13 + frameIdx * 5) % 9 === 0 ? "·" : " ";
+          pushStyled(spark === " " ? "" : theme.orange, spark);
+        }
       } else {
-        out += " ";
+        // Cooled & permanently revealed SENTINELX logo
+        if (logoCh === " ") {
+          const fadeSpark =
+            burnDepth < 6 && (col * 11 + rIdx * 5 + frameIdx) % 17 === 0 ? "·" : " ";
+          pushStyled(fadeSpark === " " ? "" : theme.red, fadeSpark);
+        } else {
+          const targetColor =
+            col < splitIdx ? `${theme[row.color]}${theme.bold}` : `${theme[row.xColor]}${theme.bold}`;
+          pushStyled(targetColor, logoCh);
+        }
       }
     }
+
+    if (currentColor) out += theme.reset;
     lines.push(out);
   }
 
-  // Symmetrical converging -> expanding divider line (stays width <= 70)
-  const halfRule = Math.min(33, Math.max(3, Math.round(progress * 33)));
-  const padLeft = " ".repeat(Math.max(2, 36 - halfRule));
-  const leftBar = "─".repeat(Math.max(0, halfRule - 1));
-  const rightBar = "─".repeat(Math.max(0, halfRule - 1));
-  const centerNode = frameIdx >= 3 ? `${theme.aqua}◈${theme.reset}` : `${theme.cyan}◇${theme.reset}`;
-  lines.push(`${padLeft}${theme.gray}${leftBar}${centerNode}${theme.gray}${rightBar}${theme.reset}`);
+  // Scorch progress bar / ember rule along row 7
+  const scorchEnd = Math.max(0, Math.min(68, burnFrontX - 2));
+  const flameTip = Math.max(scorchEnd, Math.min(68, mouthX + 12));
+  let ruleOut = "  ";
+  for (let i = 0; i < 68; i++) {
+    if (i < scorchEnd - 3) {
+      ruleOut += `${theme.gray}─`;
+    } else if (i <= flameTip && flameTip > 0 && scorchEnd < 68) {
+      ruleOut += i <= scorchEnd ? `${theme.yellow}═` : `${theme.orange}~`;
+    } else {
+      ruleOut += `${theme.gray}·`;
+    }
+  }
+  lines.push(`${ruleOut}${theme.reset}`);
 
   const stageText =
-    IGNITION_STAGES[
-      Math.min(IGNITION_STAGES.length - 1, Math.floor((frameIdx / totalFrames) * IGNITION_STAGES.length))
+    DRAGON_STAGES[
+      Math.min(DRAGON_STAGES.length - 1, Math.floor(progress * DRAGON_STAGES.length))
     ]!;
   const spin = SCAN_SPINNER[frameIdx % SCAN_SPINNER.length]!;
-  lines.push(`  ${theme.aqua}${spin}${theme.reset} ${theme.gray}${stageText}${theme.reset}`);
+  const badgeColor = progress < 0.78 ? theme.orange : theme.aqua;
+  lines.push(`  ${badgeColor}${spin}${theme.reset} ${theme.gray}${stageText}${theme.reset}`);
   return lines;
 }
 
@@ -460,13 +499,6 @@ export async function animateLogoReveal(
   }
 
   const totalCols = LOGO_ROWS[0]!.left.length + LOGO_ROWS[0]!.x.length;
-  const bootStages = [
-    "initializing static rule engine",
-    "mounting local ONNX sessions",
-    "priming RoPE seq2seq decoder",
-    "verifying workspace sandbox",
-  ] as const;
-
   const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
   const writeFrame = (lines: readonly string[], isFirst: boolean) => {
     const prefix = isFirst ? "" : `\x1b[${lines.length}A\r`;
@@ -476,30 +508,10 @@ export async function animateLogoReveal(
 
   process.stdout.write("\x1b[?25l");
   try {
-    // Stage 0: Pre-logo cyber optical lock-on & diamond shockwave pulse
-    const ignitionFrames = 12;
-    for (let f = 0; f < ignitionFrames; f++) {
-      writeFrame(renderIgnitionFrame(f, ignitionFrames, totalCols, theme), f === 0);
-      // Slight beat on crosshair lock (f === 2) so the lock-on reads cleanly
-      await sleep(f === 2 ? 135 : 75);
-    }
-    await sleep(110);
-
-    // Stage 1: Laser-decode sweep morphing seeded field into final SENTINELX wordmark
-    const steps = 18;
-    for (let step = 0; step <= steps; step++) {
-      const beamX = Math.round((step / steps) * (totalCols + 2));
-      const ruleLen = Math.min(68, Math.max(4, Math.round((step / steps) * 68)));
-      const stageText = bootStages[Math.min(bootStages.length - 1, Math.floor((step / (steps + 1)) * bootStages.length))]!;
-      const spin = SCAN_SPINNER[step % SCAN_SPINNER.length]!;
-
-      const frameLines = [
-        ...LOGO_ROWS.map((r, rIdx) => renderSweepRow(rIdx, r, beamX, step, theme)),
-        `${theme.gray}  ${"─".repeat(ruleLen)}${step < steps ? `${theme.cyan}▸` : ""}${theme.reset}`,
-        `  ${theme.cyan}${spin}${theme.reset} ${theme.gray}${stageText}${theme.reset}`,
-      ];
-      writeFrame(frameLines, false);
-      await sleep(55);
+    const totalFrames = 30;
+    for (let f = 0; f < totalFrames; f++) {
+      writeFrame(renderDragonBurnFrame(f, totalFrames, totalCols, theme), f === 0);
+      await sleep(f < 2 ? 120 : 80);
     }
 
     // Brief neon lock flash on the X before settling
