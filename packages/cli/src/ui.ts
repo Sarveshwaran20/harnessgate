@@ -172,6 +172,11 @@ const DRAGON_BADGE_ROWS: readonly string[] = [
   "       ⢰⡏⠽⠋⠁  ⠿⠘⠃",
 ];
 
+const CREST_ORCHID = "\x1b[38;5;177;1m";
+const CREST_INDIGO = "\x1b[38;5;99;1m";
+const CREST_ICE_TIP = "\x1b[38;5;81;1m";
+const CREST_SLATE_TEAL = "\x1b[38;5;67m";
+
 function styleBrailleDragonChar(
   rIdx: number,
   cIdx: number,
@@ -180,16 +185,53 @@ function styleBrailleDragonChar(
   theme: AnsiTheme,
   hot = false,
 ): string {
-  const isHeadRegion = cIdx >= Math.floor(widthCols * 0.68) && rIdx >= Math.floor(totalRows * 0.35) && rIdx <= Math.floor(totalRows * 0.8);
+  const isHeadRegion =
+    cIdx >= Math.floor(widthCols * 0.68) &&
+    rIdx >= Math.floor(totalRows * 0.35) &&
+    rIdx <= Math.floor(totalRows * 0.8);
+
   if (hot) {
     if (isHeadRegion) return `${theme.yellow}${theme.bold}`;
     if (rIdx <= Math.floor(totalRows * 0.28)) return `${theme.red}${theme.bold}`;
     return theme.orange;
   }
+
+  // Unified cyber-aurora palette matching SENTINELX's X column row-for-row:
+  // magenta (top) -> orchid/purple (mid) -> electric blue/cyan (jaw/lower) -> aqua -> slate-teal base
+  if (widthCols <= 24) {
+    if (rIdx <= 1) {
+      if (cIdx <= 8) return `${theme.magenta}${theme.bold}`;
+      if (cIdx <= 14) return CREST_ORCHID;
+      if (cIdx <= 18) return `${theme.purple}${theme.bold}`;
+      return CREST_ICE_TIP;
+    }
+    if (rIdx === 2) {
+      if (cIdx <= 12) return `${theme.purple}${theme.bold}`;
+      if (cIdx <= 16) return CREST_INDIGO;
+      return `${theme.blue}${theme.bold}`;
+    }
+    if (rIdx === 3) {
+      if (cIdx <= 11) return `${theme.purple}${theme.bold}`;
+      if (cIdx === 18) return theme.whiteBold;
+      if (cIdx >= 19) return `${theme.cyan}${theme.bold}`;
+      return `${theme.aqua}${theme.bold}`;
+    }
+    if (rIdx === 4) {
+      if (cIdx <= 14) return `${theme.cyan}${theme.bold}`;
+      if (cIdx >= 20) return theme.whiteBold;
+      return `${theme.aqua}${theme.bold}`;
+    }
+    if (rIdx === 5) {
+      if (cIdx <= 12) return `${theme.aqua}${theme.bold}`;
+      return `${theme.blue}${theme.bold}`;
+    }
+    return CREST_SLATE_TEAL;
+  }
+
   if (rIdx <= 1) return `${theme.cyan}${theme.bold}`;
-  if (isHeadRegion) return `${theme.magenta}${theme.bold}`;
-  if (rIdx <= 3) return `${theme.aqua}${theme.bold}`;
-  if (rIdx === 4) return `${theme.blue}${theme.bold}`;
+  if (isHeadRegion) return `${theme.whiteBold}`;
+  if (rIdx <= 4) return `${theme.aqua}${theme.bold}`;
+  if (rIdx <= 7) return `${theme.blue}${theme.bold}`;
   return `${theme.purple}${theme.bold}`;
 }
 
@@ -679,12 +721,18 @@ function renderDockNearXFrame(
     const sideRow = DRAGON_BADGE_ROWS[rIdx];
     if (sideRow && sideRevealCols > 0) {
       const partial = sideRow.slice(0, sideRevealCols);
-      line += ` ${styleDragonString(partial, rIdx, 22, DRAGON_BADGE_ROWS.length, theme, progress < 0.85)}`;
+      line += ` ${styleDragonString(partial, rIdx, 22, DRAGON_BADGE_ROWS.length, theme, progress < 0.72)}`;
     }
     out.push(line);
   }
 
-  out.push(finalLines[6]!);
+  const ruleBase = `${theme.gray}  ────────────────────────────────────────────────────────────────────${theme.reset}`;
+  const sideRuleRow = DRAGON_BADGE_ROWS[6];
+  const sideRuleSuffix =
+    sideRuleRow && sideRevealCols > 0
+      ? ` ${styleDragonString(sideRuleRow.slice(0, sideRevealCols), 6, 22, DRAGON_BADGE_ROWS.length, theme, progress < 0.72)}`
+      : "";
+  out.push(`${ruleBase}${sideRuleSuffix}`);
   const spin = SCAN_SPINNER[step % SCAN_SPINNER.length]!;
   out.push(
     step >= totalSteps - 1
