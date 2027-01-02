@@ -132,24 +132,33 @@ export function renderCleanMenu(
 }
 
 export function renderLogoBanner(version: string, theme: AnsiTheme): string {
-  const raw = [
-    "  ╔═╗┌─┐┌┐┌┌┬┐┬┌┐┌┌─┐┬  ╲ ╱",
-    `  ╚═╗├┤ │││ │ ││││├┤ │   ╳   v${version}`,
-    "  ╚═╝└─┘┘└┘ ┴ ┴┘└┘└─┘┴─┘╱ ╲",
-    "  ─────────────────────────────",
-    "  Offline security & AI fixer",
-  ] as const;
+  const rows: readonly { left: string; x: string; color: keyof Pick<AnsiTheme, "cyan" | "aqua" | "blue" | "purple">; xColor: keyof Pick<AnsiTheme, "magenta" | "purple" | "cyan" | "aqua"> }[] = [
+    { left: "  ███████╗███████╗███╗ ██╗████████╗██╗███╗ ██╗███████╗██╗     ", x: "██╗  ██╗", color: "cyan", xColor: "magenta" },
+    { left: "  ██╔════╝██╔════╝████╗██║╚══██╔══╝██║████╗██║██╔════╝██║     ", x: "╚██╗██╔╝", color: "cyan", xColor: "magenta" },
+    { left: "  ███████╗█████╗  ██╔████║   ██║   ██║██╔████║█████╗  ██║     ", x: " ╚███╔╝ ", color: "aqua", xColor: "purple" },
+    { left: "  ╚════██║██╔══╝  ██║╚███║   ██║   ██║██║╚███║██╔══╝  ██║     ", x: " ██╔██╗ ", color: "aqua", xColor: "purple" },
+    { left: "  ███████║███████╗██║ ╚██║   ██║   ██║██║ ╚██║███████╗███████╗", x: "██╔╝ ██╗", color: "blue", xColor: "cyan" },
+    { left: "  ╚══════╝╚══════╝╚═╝  ╚═╝   ╚═╝   ╚═╝╚═╝  ╚═╝╚══════╝╚══════╝", x: "╚═╝  ╚═╝", color: "purple", xColor: "aqua" },
+  ];
+
+  const ruleLine = "  ────────────────────────────────────────────────────────────────────";
+  const tagLine = `  Offline security & AI fixer   v${version}   (19 rules · local ONNX)`;
 
   if (!theme.enabled) {
-    return raw.join("\n");
+    return [
+      ...rows.map((r) => `${r.left}${r.x}`),
+      ruleLine,
+      tagLine,
+    ].join("\n");
   }
 
   return [
-    `${theme.cyan}${theme.bold}  ╔═╗┌─┐┌┐┌┌┬┐┬┌┐┌┌─┐┬  ${theme.magenta}╲ ╱${theme.reset}`,
-    `${theme.aqua}${theme.bold}  ╚═╗├┤ │││ │ ││││├┤ │  ${theme.purple} ╳ ${theme.reset}  ${theme.gray}v${version}${theme.reset}`,
-    `${theme.blue}${theme.bold}  ╚═╝└─┘┘└┘ ┴ ┴┘└┘└─┘┴─┘${theme.cyan}╱ ╲${theme.reset}`,
-    `${theme.gray}  ─────────────────────────────${theme.reset}`,
-    `${theme.whiteBold}  Offline security & AI fixer${theme.reset}`,
+    ...rows.map(
+      (r) =>
+        `${theme[r.color]}${theme.bold}${r.left}${theme.reset}${theme[r.xColor]}${theme.bold}${r.x}${theme.reset}`,
+    ),
+    `${theme.gray}${ruleLine}${theme.reset}`,
+    `  ${theme.whiteBold}Offline security & AI fixer${theme.reset}   ${theme.aqua}v${version}${theme.reset}   ${theme.gray}(19 rules · local ONNX)${theme.reset}`,
   ].join("\n");
 }
 
