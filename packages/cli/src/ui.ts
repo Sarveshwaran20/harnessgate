@@ -131,29 +131,34 @@ export function renderCleanMenu(
   return lines.join("\n");
 }
 
-export function renderLogoBanner(version: string, theme: AnsiTheme): string {
-  const rows: readonly { left: string; x: string; color: keyof Pick<AnsiTheme, "cyan" | "aqua" | "blue" | "purple">; xColor: keyof Pick<AnsiTheme, "magenta" | "purple" | "cyan" | "aqua"> }[] = [
-    { left: "  ███████╗███████╗███╗ ██╗████████╗██╗███╗ ██╗███████╗██╗     ", x: "██╗  ██╗", color: "cyan", xColor: "magenta" },
-    { left: "  ██╔════╝██╔════╝████╗██║╚══██╔══╝██║████╗██║██╔════╝██║     ", x: "╚██╗██╔╝", color: "cyan", xColor: "magenta" },
-    { left: "  ███████╗█████╗  ██╔████║   ██║   ██║██╔████║█████╗  ██║     ", x: " ╚███╔╝ ", color: "aqua", xColor: "purple" },
-    { left: "  ╚════██║██╔══╝  ██║╚███║   ██║   ██║██║╚███║██╔══╝  ██║     ", x: " ██╔██╗ ", color: "aqua", xColor: "purple" },
-    { left: "  ███████║███████╗██║ ╚██║   ██║   ██║██║ ╚██║███████╗███████╗", x: "██╔╝ ██╗", color: "blue", xColor: "cyan" },
-    { left: "  ╚══════╝╚══════╝╚═╝  ╚═╝   ╚═╝   ╚═╝╚═╝  ╚═╝╚══════╝╚══════╝", x: "╚═╝  ╚═╝", color: "purple", xColor: "aqua" },
-  ];
+const LOGO_ROWS: readonly {
+  left: string;
+  x: string;
+  color: keyof Pick<AnsiTheme, "cyan" | "aqua" | "blue" | "purple">;
+  xColor: keyof Pick<AnsiTheme, "magenta" | "purple" | "cyan" | "aqua">;
+}[] = [
+  { left: "  ███████╗███████╗███╗ ██╗████████╗██╗███╗ ██╗███████╗██╗     ", x: "██╗  ██╗", color: "cyan", xColor: "magenta" },
+  { left: "  ██╔════╝██╔════╝████╗██║╚══██╔══╝██║████╗██║██╔════╝██║     ", x: "╚██╗██╔╝", color: "cyan", xColor: "magenta" },
+  { left: "  ███████╗█████╗  ██╔████║   ██║   ██║██╔████║█████╗  ██║     ", x: " ╚███╔╝ ", color: "aqua", xColor: "purple" },
+  { left: "  ╚════██║██╔══╝  ██║╚███║   ██║   ██║██║╚███║██╔══╝  ██║     ", x: " ██╔██╗ ", color: "aqua", xColor: "purple" },
+  { left: "  ███████║███████╗██║ ╚██║   ██║   ██║██║ ╚██║███████╗███████╗", x: "██╔╝ ██╗", color: "blue", xColor: "cyan" },
+  { left: "  ╚══════╝╚══════╝╚═╝  ╚═╝   ╚═╝   ╚═╝╚═╝  ╚═╝╚══════╝╚══════╝", x: "╚═╝  ╚═╝", color: "purple", xColor: "aqua" },
+];
 
+export function renderLogoBanner(version: string, theme: AnsiTheme): string {
   const ruleLine = "  ────────────────────────────────────────────────────────────────────";
   const tagLine = `  Offline security & AI fixer   v${version}   (19 rules · local ONNX)`;
 
   if (!theme.enabled) {
     return [
-      ...rows.map((r) => `${r.left}${r.x}`),
+      ...LOGO_ROWS.map((r) => `${r.left}${r.x}`),
       ruleLine,
       tagLine,
     ].join("\n");
   }
 
   return [
-    ...rows.map(
+    ...LOGO_ROWS.map(
       (r) =>
         `${theme[r.color]}${theme.bold}${r.left}${theme.reset}${theme[r.xColor]}${theme.bold}${r.x}${theme.reset}`,
     ),
@@ -303,25 +308,116 @@ function buildRadarWave(tick: number, width: number, fillChar = "█", trailChar
   return bar;
 }
 
+const SCRAMBLE_GLYPHS = ["░", "▒", "▓", "╳", "◈", "·"] as const;
+
+function renderSweepRow(
+  rowIdx: number,
+  row: (typeof LOGO_ROWS)[number],
+  beamX: number,
+  tick: number,
+  theme: AnsiTheme,
+): string {
+  const full = `${row.left}${row.x}`;
+  const splitIdx = row.left.length;
+  let out = "";
+  let currentColor = "";
+
+  const pushStyled = (color: string, ch: string) => {
+    if (color !== currentColor) {
+      if (currentColor) out += theme.reset;
+      if (color) out += color;
+      currentColor = color;
+    }
+    out += ch;
+  };
+
+  for (let col = 0; col < full.length; col++) {
+    const ch = full[col]!;
+    if (col < 2 || ch === " ") {
+      pushStyled("", ch);
+      continue;
+    }
+    if (col < beamX - 2) {
+      const targetColor = col < splitIdx ? `${theme[row.color]}${theme.bold}` : `${theme[row.xColor]}${theme.bold}`;
+      pushStyled(targetColor, ch);
+    } else if (col <= beamX) {
+      const beamGlyph = col === beamX ? "▓" : ch;
+      pushStyled(theme.whiteBold, beamGlyph);
+    } else if (col <= beamX + 10) {
+      const glyph = SCRAMBLE_GLYPHS[(col + rowIdx * 3 + tick * 5) % SCRAMBLE_GLYPHS.length]!;
+      pushStyled(theme.gray, glyph);
+    } else {
+      pushStyled("", " ");
+    }
+  }
+  if (currentColor) out += theme.reset;
+  return out;
+}
+
 export async function animateLogoReveal(
   version: string,
   theme: AnsiTheme,
   stdout: (line: string) => void,
   enabled: boolean,
 ): Promise<void> {
-  const bannerLines = renderLogoBanner(version, theme).split("\n");
-  if (!enabled || !theme.enabled) {
-    stdout(bannerLines.join("\n"));
+  const finalBanner = renderLogoBanner(version, theme);
+  const finalLines = finalBanner.split("\n");
+  const cols =
+    typeof process.stdout?.columns === "number" && process.stdout.columns > 0
+      ? process.stdout.columns
+      : 84;
+  if (!enabled || !theme.enabled || cols < 74) {
+    stdout(finalBanner);
     return;
   }
+
+  const totalCols = LOGO_ROWS[0]!.left.length + LOGO_ROWS[0]!.x.length;
+  const bootStages = [
+    "initializing static rule engine",
+    "mounting local ONNX sessions",
+    "priming RoPE seq2seq decoder",
+    "verifying workspace sandbox",
+  ] as const;
+
+  const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+  const writeFrame = (lines: readonly string[], isFirst: boolean) => {
+    const prefix = isFirst ? "" : `\x1b[${lines.length}A\r`;
+    const body = lines.map((l) => `\x1b[2K${l}`).join("\n");
+    process.stdout.write(`${prefix}${body}\n`);
+  };
+
   process.stdout.write("\x1b[?25l");
   try {
-    for (let i = 0; i < bannerLines.length; i++) {
-      stdout(bannerLines[i]!);
-      if (i < bannerLines.length - 1) {
-        await new Promise((resolve) => setTimeout(resolve, 18));
-      }
+    const steps = 14;
+    for (let step = 0; step <= steps; step++) {
+      const beamX = Math.round((step / steps) * (totalCols + 2));
+      const ruleLen = Math.min(68, Math.max(4, Math.round((step / steps) * 68)));
+      const stageText = bootStages[Math.min(bootStages.length - 1, Math.floor((step / (steps + 1)) * bootStages.length))]!;
+      const spin = SCAN_SPINNER[step % SCAN_SPINNER.length]!;
+
+      const frameLines = [
+        ...LOGO_ROWS.map((r, rIdx) => renderSweepRow(rIdx, r, beamX, step, theme)),
+        `${theme.gray}  ${"─".repeat(ruleLen)}${step < steps ? `${theme.cyan}▸` : ""}${theme.reset}`,
+        `  ${theme.cyan}${spin}${theme.reset} ${theme.gray}${stageText}${theme.reset}`,
+      ];
+      writeFrame(frameLines, step === 0);
+      await sleep(36);
     }
+
+    // Brief neon lock flash on the X before settling
+    const flashLines = [
+      ...LOGO_ROWS.map(
+        (r) =>
+          `${theme[r.color]}${theme.bold}${r.left}${theme.reset}${theme.whiteBold}${r.x}${theme.reset}`,
+      ),
+      finalLines[6]!,
+      `  ${theme.aqua}◈${theme.reset} ${theme.whiteBold}ready${theme.reset}`,
+    ];
+    writeFrame(flashLines, false);
+    await sleep(65);
+    writeFrame(finalLines, false);
+    // Keep cursor clean; ensure callers printing after banner don't collide
+    void stdout;
   } finally {
     process.stdout.write("\x1b[?25h");
   }
