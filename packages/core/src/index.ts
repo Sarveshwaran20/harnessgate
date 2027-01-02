@@ -52,6 +52,7 @@ export {
   type Hg020Scaler,
 } from "./ml/preprocess.js";
 export { buildHarnessGraph } from "./graph.js";
+export { buildAttackChains } from "./attackChains.js";
 export {
   applyInlineSuppressions,
   extractSuppressionDirectives,

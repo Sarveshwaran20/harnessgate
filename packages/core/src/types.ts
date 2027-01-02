@@ -84,6 +84,26 @@ export interface SkippedFile {
   reason: string;
 }
 
+export type AttackAsset = "shell" | "secrets" | "network" | "instructions" | "workspace-write";
+
+export interface AttackChainStep {
+  file: string;
+  line: number;
+  ruleId: string;
+  role: string;
+}
+
+export interface AttackChain {
+  id: string;
+  title: string;
+  severity: Severity;
+  affectedHarnesses: HarnessId[];
+  reachableAssets: AttackAsset[];
+  steps: AttackChainStep[];
+  summary: string;
+  breakerFix: string;
+}
+
 export interface ScanResult {
   schemaVersion: "1.0.0";
   scanMode?: "harness" | "project";
@@ -91,6 +111,7 @@ export interface ScanResult {
   skippedFiles: SkippedFile[];
   graph: HarnessGraph;
   findings: Finding[];
+  attackChains?: AttackChain[];
   suppressedCount?: number;
 }
 

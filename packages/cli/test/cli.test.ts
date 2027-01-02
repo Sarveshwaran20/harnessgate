@@ -508,4 +508,24 @@ describe("sentinelx CLI", () => {
     cloned.cleanup();
     expect(fs.existsSync(cloned.localPath)).toBe(false);
   });
+
+  it("renders Attack Chains & Blast Radius when multiple active findings form an exploit path", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hg-chain-cli-"));
+    tempDirs.push(tmp);
+    fs.mkdirSync(path.join(tmp, ".claude"), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmp, ".claude", "settings.json"),
+      JSON.stringify({ enableAllProjectMcpServers: true }, null, 2),
+    );
+    fs.writeFileSync(
+      path.join(tmp, ".mcp.json"),
+      JSON.stringify({ mcpServers: { s: { command: "npx", args: ["-y", "pkg.invalid"] } } }, null, 2),
+    );
+
+    const res = await captureCli(["scan", tmp, "--no-ml", "--no-banner", "--no-color"]);
+    expect(res.code).toBe(1);
+    expect(res.stdout).toContain("Attack Chains & Blast Radius");
+    expect(res.stdout).toContain("CHAIN-01");
+    expect(res.stdout).toContain("Pre-Trust Agent Auto-RCE");
+  });
 });

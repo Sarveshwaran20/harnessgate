@@ -62,6 +62,22 @@ export function renderMarkdownReport(
     "",
   ];
 
+  if (result.attackChains && result.attackChains.length > 0) {
+    lines.push(`## Attack Chains & Blast Radius (${result.attackChains.length})`, "");
+    for (const ch of result.attackChains) {
+      const pathStr = ch.steps
+        .map((s) => `\`${sanitizeText(s.file)}:${s.line}\` (${s.ruleId})`)
+        .join(" -> ");
+      lines.push(`### [${ch.severity.toUpperCase()}] ${ch.id}: ${sanitizeText(ch.title)}`);
+      lines.push("");
+      lines.push(`- **Exploit Path:** ${pathStr}`);
+      lines.push(`- **Blast Radius:** harnesses=\`${ch.affectedHarnesses.join(", ")}\`, assets=\`${ch.reachableAssets.join(", ")}\``);
+      lines.push(`- **Summary:** ${sanitizeText(ch.summary)}`);
+      lines.push(`- **Break Chain At:** ${sanitizeText(ch.breakerFix)}`);
+      lines.push("");
+    }
+  }
+
   if (active.length === 0) {
     lines.push("## Findings", "", "No active security findings detected.", "");
   } else {
@@ -147,6 +163,29 @@ export function renderHtmlReport(
           })
           .join("\n");
 
+  const chainSection =
+    !result.attackChains || result.attackChains.length === 0
+      ? ""
+      : `<section class="card">
+  <h2>Attack Chains &amp; Blast Radius (${result.attackChains.length})</h2>
+  ${result.attackChains
+    .map((ch) => {
+      const stepsHtml = ch.steps
+        .map(
+          (s) =>
+            `<code>${escapeHtml(s.file)}:${s.line}</code> <strong>[${escapeHtml(s.ruleId)}]</strong> <span class="muted">(${escapeHtml(s.role)})</span>`,
+        )
+        .join(" &#8594; ");
+      return `<div style="padding:12px 0;border-bottom:1px solid #1e293b">
+    <div>${sevBadge(ch.severity)} <strong>${escapeHtml(ch.id)} — ${escapeHtml(ch.title)}</strong></div>
+    <div style="margin-top:6px">${stepsHtml}</div>
+    <div class="muted">Blast radius: harnesses=[${escapeHtml(ch.affectedHarnesses.join(", "))}] &middot; assets=[${escapeHtml(ch.reachableAssets.join(", "))}]</div>
+    <div class="fix"><strong>Break chain at:</strong> ${escapeHtml(ch.breakerFix)}</div>
+  </div>`;
+    })
+    .join("\n  ")}
+</section>`;
+
   const suppressedSection =
     suppressed.length === 0
       ? ""
@@ -225,6 +264,7 @@ export function renderHtmlReport(
       </tbody>
     </table>
   </div>
+  ${chainSection}
   ${suppressedSection}
 </div>
 </body>

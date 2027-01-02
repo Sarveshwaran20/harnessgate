@@ -853,6 +853,36 @@ function formatTable(
     lines.push("");
   }
 
+  if (result.attackChains && result.attackChains.length > 0) {
+    const chainRows: string[] = [];
+    for (let idx = 0; idx < result.attackChains.length; idx++) {
+      const ch = result.attackChains[idx]!;
+      const sevBadge = formatSeverityBadge(ch.severity, theme);
+      const idStr = theme.enabled ? `${theme.bold}${ch.id}${theme.reset}` : ch.id;
+      chainRows.push(`${idStr} ${sevBadge}  ${sanitizeText(ch.title)}`);
+      for (let sIdx = 0; sIdx < ch.steps.length; sIdx++) {
+        const st = ch.steps[sIdx]!;
+        const prefix = sIdx === 0 ? "  Path:     " : `  ${" ".repeat(Math.min(10, 8 + sIdx * 2))}└─> `;
+        chainRows.push(`${prefix}${sanitizeText(st.file)}:${st.line} [${st.ruleId}] (${sanitizeText(st.role)})`);
+      }
+      const harnesses = ch.affectedHarnesses.join(", ");
+      const assets = ch.reachableAssets.join(", ");
+      chainRows.push(`  Radius:   harnesses=[${harnesses}] | assets=[${assets}]`);
+      chainRows.push(`  Break at: ${sanitizeText(ch.breakerFix)}`);
+      if (idx < result.attackChains.length - 1) {
+        chainRows.push("");
+      }
+    }
+    lines.push(
+      renderBoxSection(
+        `Attack Chains & Blast Radius (${result.attackChains.length})`,
+        chainRows,
+        theme,
+      ),
+    );
+    lines.push("");
+  }
+
   const verdict = getRiskVerdict(counts, activeCount, theme);
   const modeLabel = scanMode === "project" ? "Project + AI Configs" : "AI Configs";
   const sevBar = theme.enabled

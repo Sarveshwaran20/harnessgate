@@ -1,3 +1,4 @@
+import { buildAttackChains } from "./attackChains.js";
 import { DEFAULT_MAX_FILE_BYTES } from "./collector.js";
 import { buildHarnessGraph } from "./graph.js";
 import { parseFrontmatterSafe, parseJsoncSafe, parseTomlSafe } from "./parsers.js";
@@ -147,6 +148,7 @@ function finalizeResult(
   });
 
   const graph = buildHarnessGraph(records, findings);
+  const attackChains = buildAttackChains(findings);
   const suppressedCount = findings.filter((f) => f.suppressed === true).length;
 
   return {
@@ -156,6 +158,7 @@ function finalizeResult(
     skippedFiles,
     graph,
     findings,
+    ...(attackChains.length > 0 ? { attackChains } : {}),
     suppressedCount,
   };
 }
