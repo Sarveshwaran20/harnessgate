@@ -308,22 +308,28 @@ function buildRadarWave(tick: number, width: number, fillChar = "█", trailChar
   return bar;
 }
 
-const DRAGON_WINGS_UP = [
-  "      /\\   /\\      /\\   ",
-  "  ___/  \\_/  \\__  / o\\  ",
-  "<=___   /\\__/\\  \\/  \\_> ",
-  "     \\_/      \\____/    ",
-  "       //   \\\\          ",
-  "      (/     \\)         ",
+const SKY_ROWS = 9; // Rows 0..7 sky for big dragon, row 8 ember gap, rows 9..14 logo shield
+
+const BIG_DRAGON_UP = [
+  "          /\\        /\\                ",
+  "         /  \\      /  \\      /\\       ",
+  "        / /\\ \\    / /\\ \\   _/ /\\      ",
+  "  __   / /  \\ \\__/ /  \\ \\_/  /o \\_    ",
+  "<=__\\_/ /    \\____/    \\____/  \\__\\   ",
+  "   \\____     _____/        \\__  \\__   ",
+  "        \\___/  //  \\\\         \\___ >  ",
+  "              (/    \\)                ",
 ] as const;
 
-const DRAGON_WINGS_DOWN = [
-  "                   /\\   ",
-  "  ___     ____    / o\\  ",
-  "<=___\\___/    \\__/  \\_> ",
-  "     /  /\\__/\\___/      ",
-  "    / _/    \\\\          ",
-  "   (_/       \\)         ",
+const BIG_DRAGON_DOWN = [
+  "                             /\\       ",
+  "                           _/ /\\      ",
+  "  __       ____    ____   /  /o \\_    ",
+  "<=__\\_____/    \\__/    \\_/  /  \\__\\   ",
+  "   \\____   /\\  /\\  /\\      /\\__ \\__   ",
+  "       /  /  \\/  \\/  \\    /    \\___ > ",
+  "      / _/   //   \\\\  \\_ /            ",
+  "     (_/    (/     \\)   \\_)           ",
 ] as const;
 
 const FIRE_CHARS_HOT = ["*", "=", "✦", "~"] as const;
@@ -331,32 +337,54 @@ const FIRE_CHARS_MID = ["~", "≈", "^", "*"] as const;
 const FIRE_CHARS_TIP = ["░", "^", "~", "·"] as const;
 
 const DRAGON_STAGES = [
-  "sealed payload shield detected",
-  "dragon swoop — igniting cover",
-  "burning armor off wordmark",
-  "cooling embers — exposing engine",
+  "sealed armor cover detected",
+  "dragon swoop overhead — breathing fire",
+  "cover burning away slowly...",
+  "embers clearing — revealing sentinelx",
 ] as const;
 
-function renderDragonBurnFrame(
+function renderOverheadDragonBurnFrame(
   frameIdx: number,
   totalFrames: number,
   totalCols: number,
   theme: AnsiTheme,
 ): string[] {
-  const progress = totalFrames <= 1 ? 1 : frameIdx / (totalFrames - 1);
-  // Dragon enters from left (-14) and flies completely clear off the right (+74)
-  const dragonLeft = Math.round(-14 + progress * 88);
-  const mouthX = dragonLeft + 22;
-  const burnFrontX = dragonLeft + 18;
+  // Frames 0..27: dragon swoops & strafes overhead; frames 28..35: dragon gone, slow cover burn finishes
+  const flightFrames = 28;
+  const flightProgress = Math.min(1, frameIdx / Math.max(1, flightFrames - 1));
+  const dragonLeft =
+    frameIdx < flightFrames ? Math.round(-28 + flightProgress * 102) : totalCols + 8;
+  const dragonYShift =
+    frameIdx < 4 ? Math.max(0, 1 - Math.floor(frameIdx / 2)) : frameIdx >= 24 ? -1 : 0;
+  const mouthX = dragonLeft + 34;
+  const mouthY = 6.0 + dragonYShift;
+  const breathingFire = frameIdx >= 3 && frameIdx <= 26 && mouthX >= 0;
+
+  // Burn progresses slower than dragon flight so the dark cover visibly smolders & melts row-by-row
+  const burnProgress =
+    frameIdx < 5 ? 0 : Math.min(1, (frameIdx - 5) / Math.max(1, totalFrames - 7));
+  const baseBurnFront = Math.round(-6 + burnProgress * (totalCols + 18));
+
   const wingsUp = Math.floor(frameIdx / 2) % 2 === 0;
-  const sprite = wingsUp ? DRAGON_WINGS_UP : DRAGON_WINGS_DOWN;
+  const sprite = wingsUp ? BIG_DRAGON_UP : BIG_DRAGON_DOWN;
   const lines: string[] = [];
 
-  for (let rIdx = 0; rIdx < LOGO_ROWS.length; rIdx++) {
-    const row = LOGO_ROWS[rIdx]!;
-    const full = `${row.left}${row.x}`;
-    const splitIdx = row.left.length;
-    const spriteRow = sprite[rIdx]!;
+  const isFlameCell = (rIdx: number, col: number): { hit: boolean; dist: number } => {
+    if (!breathingFire || rIdx < mouthY - 0.8) return { hit: false, dist: 99 };
+    const dr = Math.max(0, rIdx - mouthY);
+    const beamCenterX = mouthX + dr * 1.45;
+    const halfWidth = 1.6 + dr * 0.72;
+    const wobble = (((col * 5 + rIdx * 7 + frameIdx * 3) % 7) - 3) * 0.25;
+    if (Math.abs(col - (beamCenterX + wobble)) <= halfWidth) {
+      return { hit: true, dist: dr + Math.abs(col - beamCenterX) * 0.45 };
+    }
+    return { hit: false, dist: 99 };
+  };
+
+  // Top rows 0..8: sky (dragon + downward diagonal fire stream)
+  for (let rIdx = 0; rIdx < SKY_ROWS; rIdx++) {
+    const sRowIdx = rIdx - dragonYShift;
+    const spriteRow = sRowIdx >= 0 && sRowIdx < sprite.length ? sprite[sRowIdx]! : undefined;
     let out = "  ";
     let currentColor = "";
 
@@ -370,80 +398,124 @@ function renderDragonBurnFrame(
     };
 
     for (let col = 2; col < totalCols; col++) {
-      // 1) Flying dragon sprite on top layer when visible inside [2, totalCols)
-      const sCol = col - dragonLeft;
-      if (sCol >= 0 && sCol < spriteRow.length) {
-        const sCh = spriteRow.charAt(sCol);
-        if (sCh !== " ") {
-          if (sCh === "o") {
-            pushStyled(`${theme.yellow}${theme.bold}`, sCh);
-          } else if (sCh === ">" || sCh === "<") {
-            pushStyled(`${theme.orange}${theme.bold}`, sCh);
-          } else if (rIdx <= 1 && sCol >= 18) {
-            pushStyled(`${theme.orange}${theme.bold}`, sCh);
-          } else {
-            pushStyled(`${theme.red}${theme.bold}`, sCh);
+      if (spriteRow) {
+        const sCol = col - dragonLeft;
+        if (sCol >= 0 && sCol < spriteRow.length) {
+          const sCh = spriteRow.charAt(sCol);
+          if (sCh !== " ") {
+            if (sCh === "o") {
+              pushStyled(`${theme.yellow}${theme.bold}`, sCh);
+            } else if (sCh === ">" || sCh === "<") {
+              pushStyled(`${theme.orange}${theme.bold}`, sCh);
+            } else if (sRowIdx <= 3 && sCol >= 26) {
+              pushStyled(`${theme.orange}${theme.bold}`, sCh);
+            } else {
+              pushStyled(`${theme.red}${theme.bold}`, sCh);
+            }
+            continue;
           }
-          continue;
         }
       }
 
-      // 2) Roaring ASCII flame cone blasting rightward from dragon mouth onto cover
-      const dx = col - mouthX;
-      if (dx >= 1 && dx <= 17 && mouthX >= 0 && mouthX < totalCols + 4) {
-        const spread = 0.55 + dx * 0.21;
-        const dy = Math.abs(rIdx - 2.35);
-        const edgeJitter = ((col * 3 + rIdx * 7 + frameIdx * 5) % 10) / 14;
-        if (dy <= spread - (dx > 12 ? edgeJitter : 0)) {
-          const seed = col * 5 + rIdx * 11 + frameIdx * 3;
-          if (dx <= 4) {
-            pushStyled(theme.whiteBold, FIRE_CHARS_HOT[seed % FIRE_CHARS_HOT.length]!);
-          } else if (dx <= 8) {
-            pushStyled(`${theme.yellow}${theme.bold}`, FIRE_CHARS_MID[seed % FIRE_CHARS_MID.length]!);
-          } else if (dx <= 13) {
-            pushStyled(theme.orange, FIRE_CHARS_MID[seed % FIRE_CHARS_MID.length]!);
-          } else {
-            pushStyled(theme.red, FIRE_CHARS_TIP[seed % FIRE_CHARS_TIP.length]!);
-          }
-          continue;
+      const flame = isFlameCell(rIdx, col);
+      if (flame.hit) {
+        const seed = col * 7 + rIdx * 11 + frameIdx * 5;
+        if (flame.dist <= 2.4) {
+          pushStyled(theme.whiteBold, FIRE_CHARS_HOT[seed % FIRE_CHARS_HOT.length]!);
+        } else if (flame.dist <= 5.2) {
+          pushStyled(`${theme.yellow}${theme.bold}`, FIRE_CHARS_MID[seed % FIRE_CHARS_MID.length]!);
+        } else if (flame.dist <= 8.5) {
+          pushStyled(theme.orange, FIRE_CHARS_MID[seed % FIRE_CHARS_MID.length]!);
+        } else {
+          pushStyled(theme.red, FIRE_CHARS_TIP[seed % FIRE_CHARS_TIP.length]!);
         }
+        continue;
       }
 
-      // 3) Armored dark cover slowly burning away into glowing embers -> final SENTINELX logo
+      // Faint trailing heat sparks in sky row 7..8 behind dragon
+      if (
+        rIdx >= 7 &&
+        breathingFire &&
+        col < mouthX &&
+        col > mouthX - 24 &&
+        (col * 13 + rIdx * 7 + frameIdx * 5) % 19 === 0
+      ) {
+        pushStyled(theme.orange, "·");
+      } else {
+        pushStyled("", " ");
+      }
+    }
+
+    if (currentColor) out += theme.reset;
+    lines.push(out);
+  }
+
+  // Lower rows 9..14: armored shield slowly burning away -> exposing glowing SENTINELX wordmark
+  for (let logoIdx = 0; logoIdx < LOGO_ROWS.length; logoIdx++) {
+    const rIdx = SKY_ROWS + logoIdx;
+    const row = LOGO_ROWS[logoIdx]!;
+    const full = `${row.left}${row.x}`;
+    const splitIdx = row.left.length;
+    let out = "  ";
+    let currentColor = "";
+
+    const pushStyled = (color: string, ch: string) => {
+      if (color !== currentColor) {
+        if (currentColor) out += theme.reset;
+        if (color) out += color;
+        currentColor = color;
+      }
+      out += ch;
+    };
+
+    for (let col = 2; col < totalCols; col++) {
+      // Diagonal burn: top cover row burns before bottom cover row as fire cascades down
+      const jagged = (logoIdx * 5 + col * 3 + Math.floor(frameIdx / 2)) % 4;
+      const rowBurnFront = baseBurnFront - logoIdx * 2 - jagged;
+      const burnDepth = rowBurnFront - col;
+      const flame = isFlameCell(rIdx, col);
+
+      if (flame.hit && burnDepth < 3) {
+        const seed = col * 5 + rIdx * 13 + frameIdx * 3;
+        if (flame.dist <= 6.5) {
+          pushStyled(`${theme.yellow}${theme.bold}`, FIRE_CHARS_MID[seed % FIRE_CHARS_MID.length]!);
+        } else {
+          pushStyled(theme.orange, FIRE_CHARS_MID[seed % FIRE_CHARS_MID.length]!);
+        }
+        continue;
+      }
+
       const logoCh = full.charAt(col);
-      const jagged = (rIdx * 5 + col * 3 + Math.floor(frameIdx / 2)) % 3;
-      const burnDepth = burnFrontX - col - jagged;
-
-      if (burnDepth < -4) {
-        // Unburned dark cover hiding the logo
-        const plateChar =
-          rIdx === 0 || rIdx === 5
+      if (burnDepth < -6) {
+        // Thick unburned dark cover hiding logo
+        const plateCh =
+          logoIdx === 0 || logoIdx === 5
             ? (col % 6 === 2 ? "▓" : "▒")
-            : (rIdx + col) % 4 === 0
+            : (logoIdx + col) % 4 === 0
               ? "▒"
               : "▓";
-        pushStyled(theme.gray, plateChar);
-      } else if (burnDepth < -2) {
-        // Cover heating up on the scorch boundary
-        pushStyled(theme.red, (col + rIdx + frameIdx) % 2 === 0 ? "▓" : "▒");
+        pushStyled(theme.gray, plateCh);
+      } else if (burnDepth < -3) {
+        // Red-hot heat creep through armor plating
+        pushStyled(theme.red, (col + logoIdx + frameIdx) % 2 === 0 ? "▓" : "▒");
       } else if (burnDepth < 0) {
-        // Shield disintegrating in fire sparks
-        const ashCh = (col + frameIdx) % 3 === 0 ? "*" : "░";
-        pushStyled(burnDepth < -1 ? theme.orange : `${theme.yellow}${theme.bold}`, ashCh);
-      } else if (burnDepth < 3) {
-        // Newly exposed SENTINELX glyphs still glowing amber-white with falling sparks
+        // Blazing cover crumbling into ash & fire sparks
+        const emberCh = (col + frameIdx) % 3 === 0 ? "*" : "░";
+        pushStyled(burnDepth < -1 ? theme.orange : `${theme.yellow}${theme.bold}`, emberCh);
+      } else if (burnDepth < 4) {
+        // Cover gone — exposed logo letters glowing amber/white through falling embers
         if (logoCh !== " ") {
-          pushStyled(burnDepth < 1.5 ? theme.whiteBold : `${theme.yellow}${theme.bold}`, logoCh);
+          pushStyled(burnDepth < 2 ? theme.whiteBold : `${theme.yellow}${theme.bold}`, logoCh);
         } else {
-          const spark = (col * 7 + rIdx * 13 + frameIdx * 5) % 9 === 0 ? "·" : " ";
+          const spark = (col * 7 + logoIdx * 11 + frameIdx * 5) % 8 === 0 ? "·" : " ";
           pushStyled(spark === " " ? "" : theme.orange, spark);
         }
       } else {
-        // Cooled & permanently revealed SENTINELX logo
+        // Cooled & revealed wordmark
         if (logoCh === " ") {
-          const fadeSpark =
-            burnDepth < 6 && (col * 11 + rIdx * 5 + frameIdx) % 17 === 0 ? "·" : " ";
-          pushStyled(fadeSpark === " " ? "" : theme.red, fadeSpark);
+          const tailSpark =
+            burnDepth < 7 && (col * 13 + logoIdx * 7 + frameIdx) % 15 === 0 ? "·" : " ";
+          pushStyled(tailSpark === " " ? "" : theme.red, tailSpark);
         } else {
           const targetColor =
             col < splitIdx ? `${theme[row.color]}${theme.bold}` : `${theme[row.xColor]}${theme.bold}`;
@@ -456,14 +528,13 @@ function renderDragonBurnFrame(
     lines.push(out);
   }
 
-  // Scorch progress bar / ember rule along row 7
-  const scorchEnd = Math.max(0, Math.min(68, burnFrontX - 2));
-  const flameTip = Math.max(scorchEnd, Math.min(68, mouthX + 12));
+  // Row 15: ember burn meter along bottom rule
+  const scorchEnd = Math.max(0, Math.min(68, baseBurnFront - 2));
   let ruleOut = "  ";
   for (let i = 0; i < 68; i++) {
-    if (i < scorchEnd - 3) {
+    if (i < scorchEnd - 4) {
       ruleOut += `${theme.gray}─`;
-    } else if (i <= flameTip && flameTip > 0 && scorchEnd < 68) {
+    } else if (i <= scorchEnd + 2 && scorchEnd < 68) {
       ruleOut += i <= scorchEnd ? `${theme.yellow}═` : `${theme.orange}~`;
     } else {
       ruleOut += `${theme.gray}·`;
@@ -471,14 +542,85 @@ function renderDragonBurnFrame(
   }
   lines.push(`${ruleOut}${theme.reset}`);
 
+  // Row 16: telemetry caption
+  const overallProgress = frameIdx / Math.max(1, totalFrames - 1);
   const stageText =
     DRAGON_STAGES[
-      Math.min(DRAGON_STAGES.length - 1, Math.floor(progress * DRAGON_STAGES.length))
+      Math.min(DRAGON_STAGES.length - 1, Math.floor(overallProgress * DRAGON_STAGES.length))
     ]!;
   const spin = SCAN_SPINNER[frameIdx % SCAN_SPINNER.length]!;
-  const badgeColor = progress < 0.78 ? theme.orange : theme.aqua;
+  const badgeColor = frameIdx < flightFrames ? theme.orange : theme.yellow;
   lines.push(`  ${badgeColor}${spin}${theme.reset} ${theme.gray}${stageText}${theme.reset}`);
   return lines;
+}
+
+function renderLogoEmergeFrame(
+  step: number,
+  totalSteps: number,
+  totalCols: number,
+  finalLines: readonly string[],
+  theme: AnsiTheme,
+): string[] {
+  // Smoothly animate revealed SENTINELX upward from row SKY_ROWS (9) -> 0 while running a neon pulse
+  const canvasHeight = SKY_ROWS + finalLines.length; // 9 + 8 = 17
+  const progress = totalSteps <= 1 ? 1 : step / (totalSteps - 1);
+  const topOffset = Math.round((1 - progress) * SKY_ROWS);
+  const pulseCenter = Math.round(progress * (totalCols + 8)) - 4;
+  const out: string[] = [];
+
+  for (let r = 0; r < topOffset; r++) {
+    out.push("");
+  }
+
+  for (let rIdx = 0; rIdx < LOGO_ROWS.length; rIdx++) {
+    const row = LOGO_ROWS[rIdx]!;
+    const full = `${row.left}${row.x}`;
+    const splitIdx = row.left.length;
+    let line = "";
+    let currentColor = "";
+
+    const pushStyled = (color: string, ch: string) => {
+      if (color !== currentColor) {
+        if (currentColor) line += theme.reset;
+        if (color) line += color;
+        currentColor = color;
+      }
+      line += ch;
+    };
+
+    for (let col = 0; col < full.length; col++) {
+      const ch = full.charAt(col);
+      if (col < 2 || ch === " ") {
+        pushStyled("", ch);
+        continue;
+      }
+      const distFromPulse = Math.abs(col - pulseCenter);
+      if (distFromPulse <= 2) {
+        pushStyled(theme.whiteBold, ch);
+      } else if (distFromPulse <= 5) {
+        pushStyled(`${theme.cyan}${theme.bold}`, ch);
+      } else {
+        const targetColor =
+          col < splitIdx ? `${theme[row.color]}${theme.bold}` : `${theme[row.xColor]}${theme.bold}`;
+        pushStyled(targetColor, ch);
+      }
+    }
+    if (currentColor) line += theme.reset;
+    out.push(line);
+  }
+
+  out.push(finalLines[6]!);
+  const spin = SCAN_SPINNER[step % SCAN_SPINNER.length]!;
+  out.push(
+    step >= totalSteps - 1
+      ? `  ${theme.aqua}◈${theme.reset} ${theme.whiteBold}ready${theme.reset}`
+      : `  ${theme.aqua}${spin}${theme.reset} ${theme.gray}activating sentinelx engine${theme.reset}`,
+  );
+
+  while (out.length < canvasHeight) {
+    out.push("");
+  }
+  return out;
 }
 
 export async function animateLogoReveal(
@@ -493,12 +635,17 @@ export async function animateLogoReveal(
     typeof process.stdout?.columns === "number" && process.stdout.columns > 0
       ? process.stdout.columns
       : 84;
-  if (!enabled || !theme.enabled || cols < 74) {
+  const rows =
+    typeof process.stdout?.rows === "number" && process.stdout.rows > 0
+      ? process.stdout.rows
+      : 28;
+  if (!enabled || !theme.enabled || cols < 74 || rows < 20) {
     stdout(finalBanner);
     return;
   }
 
   const totalCols = LOGO_ROWS[0]!.left.length + LOGO_ROWS[0]!.x.length;
+  const canvasHeight = SKY_ROWS + finalLines.length; // 17 rows fixed
   const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
   const writeFrame = (lines: readonly string[], isFirst: boolean) => {
     const prefix = isFirst ? "" : `\x1b[${lines.length}A\r`;
@@ -508,26 +655,29 @@ export async function animateLogoReveal(
 
   process.stdout.write("\x1b[?25l");
   try {
-    const totalFrames = 30;
-    for (let f = 0; f < totalFrames; f++) {
-      writeFrame(renderDragonBurnFrame(f, totalFrames, totalCols, theme), f === 0);
-      await sleep(f < 2 ? 120 : 80);
+    // Stage 1: Giant flying dragon overhead breathes downward fire + cover burns slowly
+    const dragonTotalFrames = 36;
+    for (let f = 0; f < dragonTotalFrames; f++) {
+      writeFrame(
+        renderOverheadDragonBurnFrame(f, dragonTotalFrames, totalCols, theme),
+        f === 0,
+      );
+      // Slightly slower during slow shield burn & initial cover reveal
+      await sleep(f < 3 ? 115 : f >= 28 ? 90 : 78);
     }
 
-    // Brief neon lock flash on the X before settling
-    const flashLines = [
-      ...LOGO_ROWS.map(
-        (r) =>
-          `${theme[r.color]}${theme.bold}${r.left}${theme.reset}${theme.whiteBold}${r.x}${theme.reset}`,
-      ),
-      finalLines[6]!,
-      `  ${theme.aqua}◈${theme.reset} ${theme.whiteBold}ready${theme.reset}`,
-    ];
-    writeFrame(flashLines, false);
-    await sleep(140);
-    writeFrame(finalLines, false);
-    await sleep(60);
-    // Keep cursor clean; ensure callers printing after banner don't collide
+    // Stage 2: Exposed logo pulses with neon shimmer & rises smoothly into top banner position
+    const emergeSteps = 10;
+    for (let s = 0; s < emergeSteps; s++) {
+      writeFrame(renderLogoEmergeFrame(s, emergeSteps, totalCols, finalLines, theme), false);
+      await sleep(55);
+    }
+
+    // Final settle at top of canvas (rows 0..7), then collapse vacated sky rows cleanly
+    const settledFrame = [...finalLines, ...Array.from({ length: canvasHeight - finalLines.length }, () => "")];
+    writeFrame(settledFrame, false);
+    process.stdout.write(`\x1b[${SKY_ROWS}A\r\x1b[J`);
+    await sleep(50);
     void stdout;
   } finally {
     process.stdout.write("\x1b[?25h");
