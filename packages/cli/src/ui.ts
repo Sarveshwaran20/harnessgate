@@ -477,14 +477,16 @@ export async function animateLogoReveal(
   process.stdout.write("\x1b[?25l");
   try {
     // Stage 0: Pre-logo cyber optical lock-on & diamond shockwave pulse
-    const ignitionFrames = 9;
+    const ignitionFrames = 12;
     for (let f = 0; f < ignitionFrames; f++) {
       writeFrame(renderIgnitionFrame(f, ignitionFrames, totalCols, theme), f === 0);
-      await sleep(46);
+      // Slight beat on crosshair lock (f === 2) so the lock-on reads cleanly
+      await sleep(f === 2 ? 135 : 75);
     }
+    await sleep(110);
 
     // Stage 1: Laser-decode sweep morphing seeded field into final SENTINELX wordmark
-    const steps = 14;
+    const steps = 18;
     for (let step = 0; step <= steps; step++) {
       const beamX = Math.round((step / steps) * (totalCols + 2));
       const ruleLen = Math.min(68, Math.max(4, Math.round((step / steps) * 68)));
@@ -497,7 +499,7 @@ export async function animateLogoReveal(
         `  ${theme.cyan}${spin}${theme.reset} ${theme.gray}${stageText}${theme.reset}`,
       ];
       writeFrame(frameLines, false);
-      await sleep(36);
+      await sleep(55);
     }
 
     // Brief neon lock flash on the X before settling
@@ -510,8 +512,9 @@ export async function animateLogoReveal(
       `  ${theme.aqua}◈${theme.reset} ${theme.whiteBold}ready${theme.reset}`,
     ];
     writeFrame(flashLines, false);
-    await sleep(65);
+    await sleep(140);
     writeFrame(finalLines, false);
+    await sleep(60);
     // Keep cursor clean; ensure callers printing after banner don't collide
     void stdout;
   } finally {
