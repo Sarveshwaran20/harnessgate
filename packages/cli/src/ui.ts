@@ -131,62 +131,69 @@ export function renderCleanMenu(
   return lines.join("\n");
 }
 
-// Classic Whitespace Dragon (from cowsay dragon.cow) adapted for animated overhead flight & side-X emblem
-const SKY_DRAGON_ROWS: readonly string[] = [
-  "                   / \\  //\\                                   ",
-  "     |\\___/|      /   \\//  \\\\                                 ",
-  "     /O  O  \\__  /    //  | \\ \\                               ",
-  "    /     /  \\/_/    //   |  \\  \\                             ",
-  "    @_^_@'/   \\/_   //    |   \\   \\                           ",
-  "    //_^_/     \\/_ //     |    \\    \\                         ",
-  "        |        \\///     |     \\     \\                       ",
-  "       _|_ /   )  //      |      \\     _\\                     ",
-  "      '/,_ _ _/  ( ; -.   |    _ _\\.-~        .-~~~^-.        ",
-  "       ,-{        _      `-.|.-~-.           .~         `.    ",
-  "        '/\\      /                 ~-. _ .-~      .-~^-.  \\   ",
-  "           `.   {            }                   /      \\  \\  ",
-  "         .----~-.\\        \\-'                 .~         \\  `.\\^",
-  "        ///.----..>        \\             _ -~             `. ^-",
-  "          ///-._ _ _ _ _ _ _}^ - - - - ~                    ~--",
+// High-res subpixel Braille flying dragon silhouette (44x12 UP/DOWN flap & 22x7 crest beside X)
+const SKY_DRAGON_UP: readonly string[] = [
+  " ⠠⠒⠲⠶⣿⣿⣿⣿⣿⣿⣶⣶⣤⣴⣦⣄                   ⣀⣤⣶⣶⣶⠶⠒⠂",
+  "      ⠙⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣦⣄⡀ ⡀         ⣼⣿⣿⣿⣿⣿⣿⡟⠁",
+  "      ⢠⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣇     ⢀⣠⣴⣿⣿⣿⣿⣿⣿⠟⠛⠉",
+  "     ⠚⠉⠉⠙⠛⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿     ⣰⣿⣿⣿⣿⣿⣿⠿⠿⠂",
+  "          ⢸⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣇  ⣤⣾⣿⣿⣿⣿⠟⠋⢀",
+  "          ⠚⠉⠉⠉⠙⣿⣿⣿⣿⣿⣿⣿⣿⣿⣧⡀⣸⣿⣿⣿⡿⠃⢀⣠⣈⣷⣤⣷⣤",
+  "               ⠸⠛⠋⠙⠛⠿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣾⣿⣿⣿⣿⣿⣿⣿⣿⣦⡀",
+  "  ⣀⣀⣀⣀            ⣀⣦⣶⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠟⠛⠛⠻⣿⣿⣿⠛⠿⠷",
+  "⠴⠛⠛⠉⠉⠙⠛⢿⣦⣄⣀  ⢀⣀⣤⣶⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠏⠁     ⠙⣿⡆",
+  "        ⠉⠛⠿⣿⣿⣿⣿⡿⠿⣛⣻⣿⣿⣿⣿⣿⠛⠻⣿⣿⡛⠿⣿⣄       ⠈",
+  "               ⢀⣼⡟⢛⣿⡿⠛⠛⠃   ⠙⣿⣆⠸⢻⣆",
+  "              ⠐⣿⡿ ⠲⠟⠁      ⠈⠙⠋ ⠈⠁",
+];
+
+const SKY_DRAGON_DOWN: readonly string[] = [
+  "        ⢀⣀⣀⣀⣀⣀⣠⣤⣄",
+  "  ⢀⣀⣤⣴⣶⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣦⣄⡀ ⡀",
+  " ⠈⠉ ⠈⠉⠻⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣇        ⢀⣰⣶⣶⣶⣶⣾⣿⣷⣶⠶⠦⠄",
+  "      ⢀⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿     ⠠⣶⣶⣿⣿⣿⣿⣿⣿⣿⣿⡟⠁",
+  "     ⠴⠛⠉⠉⠙⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣇  ⣤⣶⣾⣿⣿⣿⣿⣿⣿⣿⣿⠋⠉⠉",
+  "          ⣸⠿⠟⠛⠻⣿⣿⣿⣿⣿⣿⣿⣿⣿⣧⡀⣸⣿⣿⣿⡿⠋⢛⣻⣉⣿⣭⣷⣤",
+  "          ⠁    ⠹⠛⠋⠙⠛⠿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣾⣿⣿⣿⣿⣿⣿⣿⣿⣦⡀",
+  "  ⣀⣀⣀⣀            ⣀⣦⣶⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠟⠛⠛⠻⣿⣿⣿⠛⠿⠷",
+  "⠴⠛⠛⠉⠉⠙⠛⢿⣦⣄⣀  ⢀⣀⣤⣶⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠏⠁     ⠙⣿⡆",
+  "        ⠉⠛⠿⣿⣿⣿⣿⡿⠿⣛⣻⣿⣿⣿⣿⣿⠛⠻⣿⣿⡛⠿⣿⣄       ⠈",
+  "               ⢀⣼⡟⢛⣿⡿⠛⠛⠃   ⠙⣿⣆⠸⢻⣆",
+  "              ⠐⣿⡿ ⠲⠟⠁      ⠈⠙⠋ ⠈⠁",
 ];
 
 const DRAGON_BADGE_ROWS: readonly string[] = [
-  "   /\\___/\\   //\\\\   ",
-  "  /o  o  \\_// | \\   ",
-  "  @_^_@'  \\// |  \\  ",
-  " ~// _|_  / //  /   ",
-  "  ,-{   `-.|_.-~-.  ",
-  " ///.--->   \\    \\  ",
-  " ///-._ _ _ _}^--~  ",
+  " ⠘⠛⢿⣿⣿⣶⣷⣦⡀      ⣠⣤⣴⣶⠖⠁",
+  "   ⣼⣿⣿⣿⣿⣿⣿⣷⡆  ⢠⣶⣿⣿⡿⠋",
+  "     ⣿⣿⣿⣿⣿⣿⣧ ⣴⣿⣿⠟⠋⠁",
+  "     ⠁ ⠹⠿⠿⣿⣿⣷⣾⣿⣧⣴⣾⣾⣦⡀",
+  "⢀⡤⢤⣄⡀   ⣠⣴⣾⣿⣿⣿⣿⣿⠟⠉⠻⣿⡛⠃",
+  "   ⠈⠛⠷⠶⠿⢿⣿⣿⣿⠻⢿⡿⣧   ⠈⠁",
+  "       ⢰⡏⠽⠋⠁  ⠿⠘⠃",
 ];
 
-function styleLineDragonChar(
-  ch: string,
+function styleBrailleDragonChar(
   rIdx: number,
   cIdx: number,
+  widthCols: number,
   totalRows: number,
   theme: AnsiTheme,
   hot = false,
 ): string {
-  // Fierce eyes in the skull row
-  if ((ch === "O" || ch === "o") && rIdx <= 3 && cIdx <= 14) {
-    return hot ? `${theme.yellow}${theme.bold}` : `${theme.magenta}${theme.bold}`;
-  }
-  // Nostrils & fangs
-  if (ch === "@" || ch === ">" || (ch === "^" && rIdx <= 5)) {
-    return hot ? theme.whiteBold : `${theme.cyan}${theme.bold}`;
-  }
+  const isHeadRegion = cIdx >= Math.floor(widthCols * 0.68) && rIdx >= Math.floor(totalRows * 0.35) && rIdx <= Math.floor(totalRows * 0.8);
   if (hot) {
-    if (rIdx <= Math.floor(totalRows * 0.4) && cIdx < 16) return `${theme.yellow}${theme.bold}`;
-    if (ch === "|" || ch === "/" || ch === "\\") return `${theme.red}${theme.bold}`;
+    if (isHeadRegion) return `${theme.yellow}${theme.bold}`;
+    if (rIdx <= Math.floor(totalRows * 0.28)) return `${theme.red}${theme.bold}`;
     return theme.orange;
   }
-  if (ch === "|" || ch === "/" || ch === "\\") return `${theme.purple}${theme.bold}`;
-  if (ch === "~" || ch === "^" || ch === "{" || ch === "}") return theme.aqua;
-  return theme.cyan;
+  if (rIdx <= 1) return `${theme.cyan}${theme.bold}`;
+  if (isHeadRegion) return `${theme.magenta}${theme.bold}`;
+  if (rIdx <= 3) return `${theme.aqua}${theme.bold}`;
+  if (rIdx === 4) return `${theme.blue}${theme.bold}`;
+  return `${theme.purple}${theme.bold}`;
 }
 
-function styleDragonString(text: string, rIdx: number, totalRows: number, theme: AnsiTheme, hot = false): string {
+function styleDragonString(text: string, rIdx: number, widthCols: number, totalRows: number, theme: AnsiTheme, hot = false): string {
   if (!theme.enabled) return text;
   let out = "";
   let currentColor = "";
@@ -200,7 +207,7 @@ function styleDragonString(text: string, rIdx: number, totalRows: number, theme:
       out += " ";
       continue;
     }
-    const nextColor = styleLineDragonChar(ch, rIdx, i, totalRows, theme, hot);
+    const nextColor = styleBrailleDragonChar(rIdx, i, widthCols, totalRows, theme, hot);
     if (nextColor !== currentColor) {
       if (currentColor) out += theme.reset;
       out += nextColor;
@@ -231,7 +238,7 @@ export function renderLogoBanner(version: string, theme: AnsiTheme): string {
     typeof process.stdout?.columns === "number" && process.stdout.columns > 0
       ? process.stdout.columns
       : 100;
-  const showSideDragon = cols >= 92;
+  const showSideDragon = cols >= 93;
   const ruleLine = "  ────────────────────────────────────────────────────────────────────";
   const tagLine = `  Offline security & AI fixer   v${version}   (19 rules · local ONNX)`;
 
@@ -239,7 +246,7 @@ export function renderLogoBanner(version: string, theme: AnsiTheme): string {
     if (!showSideDragon) return "";
     const rowText = DRAGON_BADGE_ROWS[idx];
     if (!rowText) return "";
-    return ` ${styleDragonString(rowText, idx, DRAGON_BADGE_ROWS.length, theme, false)}`;
+    return ` ${styleDragonString(rowText, idx, 22, DRAGON_BADGE_ROWS.length, theme, false)}`;
   };
 
   if (!theme.enabled) {
@@ -401,14 +408,14 @@ function buildRadarWave(tick: number, width: number, fillChar = "█", trailChar
   return bar;
 }
 
-const SKY_ROWS = SKY_DRAGON_ROWS.length; // 15 sky rows above covered logo
+const SKY_ROWS = SKY_DRAGON_UP.length; // 12 sky rows above covered logo
 
 const FIRE_CHARS_HOT = ["*", "=", "✦", "~"] as const;
 const FIRE_CHARS_MID = ["~", "≈", "^", "*"] as const;
 const FIRE_CHARS_TIP = ["░", "^", "~", "·"] as const;
 
 const DRAGON_STAGES = [
-  "elder dragon swooping overhead",
+  "winged dragon swooping overhead",
   "breathing inferno down onto cover",
   "armor cover melting away slowly...",
   "dragon flying off — docking crest",
@@ -420,28 +427,30 @@ function renderFlyingDragonBurnFrame(
   totalCols: number,
   theme: AnsiTheme,
 ): string[] {
-  // Dragon snout faces DOWN-LEFT: swoops from right edge (+46 -> +8) breathing fire across shield, then exits left (-68) and vanishes!
-  const flightFrames = 32;
+  // 44x12 Braille dragon flaps left-to-right across sky breathing downward fire, then flies clear off right!
+  const flightFrames = 30;
   const flightT = Math.min(1, frameIdx / Math.max(1, flightFrames - 1));
   const dragonLeft =
-    frameIdx < flightFrames ? Math.round(48 - flightT * 116) : -80;
+    frameIdx < flightFrames ? Math.round(-28 + flightT * 108) : totalCols + 16;
   const dragonYShift =
-    frameIdx >= 26 ? -Math.min(3, frameIdx - 25) : Math.round(Math.sin(frameIdx * 0.4) * 0.5);
+    frameIdx >= 25 ? -Math.min(2, frameIdx - 24) : 0;
+  const wingsUp = Math.floor(frameIdx / 2) % 2 === 0;
+  const sprite = wingsUp ? SKY_DRAGON_UP : SKY_DRAGON_DOWN;
 
-  const mouthX = dragonLeft + 5;
-  const mouthY = 4.6 + dragonYShift;
-  const breathingFire = frameIdx >= 3 && frameIdx <= 26 && mouthX >= -4;
+  const mouthX = dragonLeft + 41;
+  const mouthY = 7.7 + dragonYShift;
+  const breathingFire = frameIdx >= 3 && frameIdx <= 25 && mouthX >= 0;
 
-  // Cover slowly burns right-to-left across the wordmark underneath the fire torrent
+  // Cover slowly burns left-to-right beneath the cascading inferno
   const burnT = frameIdx < 5 ? 0 : Math.min(1, (frameIdx - 5) / Math.max(1, totalFrames - 7));
-  const baseBurnRight = Math.round(totalCols + 4 - burnT * (totalCols + 20));
+  const baseBurnFront = Math.round(-6 + burnT * (totalCols + 20));
   const lines: string[] = [];
 
   const isFlameCell = (rIdx: number, col: number): { hit: boolean; dist: number } => {
-    if (!breathingFire || rIdx < mouthY - 0.3) return { hit: false, dist: 99 };
+    if (!breathingFire || rIdx < mouthY - 0.5) return { hit: false, dist: 99 };
     const dr = Math.max(0, rIdx - mouthY);
-    const beamCenterX = mouthX - dr * 0.38;
-    const halfWidth = 1.6 + dr * 0.58;
+    const beamCenterX = mouthX + dr * 0.72;
+    const halfWidth = 1.6 + dr * 0.68;
     const wobble = (((col * 5 + rIdx * 7 + frameIdx * 3) % 7) - 3) * 0.28;
     if (Math.abs(col - (beamCenterX + wobble)) <= halfWidth) {
       return { hit: true, dist: dr + Math.abs(col - beamCenterX) * 0.42 };
@@ -449,11 +458,11 @@ function renderFlyingDragonBurnFrame(
     return { hit: false, dist: 99 };
   };
 
-  // Top 15 rows: Classic Whitespace Dragon flying right-to-left & vanishing
+  // Top 12 rows: Braille winged dragon flapping across sky
   for (let rIdx = 0; rIdx < SKY_ROWS; rIdx++) {
     const srcRow = rIdx - dragonYShift;
     const dragonRow =
-      srcRow >= 0 && srcRow < SKY_DRAGON_ROWS.length ? SKY_DRAGON_ROWS[srcRow]! : undefined;
+      srcRow >= 0 && srcRow < sprite.length ? sprite[srcRow]! : undefined;
     let out = "  ";
     let currentColor = "";
 
@@ -473,7 +482,7 @@ function renderFlyingDragonBurnFrame(
           const sCh = dragonRow.charAt(sCol);
           if (sCh !== " ") {
             pushStyled(
-              styleLineDragonChar(sCh, srcRow, sCol, SKY_DRAGON_ROWS.length, theme, breathingFire),
+              styleBrailleDragonChar(srcRow, sCol, 44, sprite.length, theme, breathingFire),
               sCh,
             );
             continue;
@@ -484,11 +493,11 @@ function renderFlyingDragonBurnFrame(
       const flame = isFlameCell(rIdx, col);
       if (flame.hit) {
         const seed = col * 7 + rIdx * 11 + frameIdx * 5;
-        if (flame.dist <= 3.0) {
+        if (flame.dist <= 2.4) {
           pushStyled(theme.whiteBold, FIRE_CHARS_HOT[seed % FIRE_CHARS_HOT.length]!);
-        } else if (flame.dist <= 6.8) {
+        } else if (flame.dist <= 5.5) {
           pushStyled(`${theme.yellow}${theme.bold}`, FIRE_CHARS_MID[seed % FIRE_CHARS_MID.length]!);
-        } else if (flame.dist <= 10.5) {
+        } else if (flame.dist <= 9.0) {
           pushStyled(theme.orange, FIRE_CHARS_MID[seed % FIRE_CHARS_MID.length]!);
         } else {
           pushStyled(theme.red, FIRE_CHARS_TIP[seed % FIRE_CHARS_TIP.length]!);
@@ -497,10 +506,10 @@ function renderFlyingDragonBurnFrame(
       }
 
       if (
-        rIdx >= 11 &&
+        rIdx >= 9 &&
         breathingFire &&
-        col > mouthX - 18 &&
-        col < mouthX + 18 &&
+        col < mouthX &&
+        col > mouthX - 24 &&
         (col * 13 + rIdx * 7 + frameIdx * 5) % 21 === 0
       ) {
         pushStyled(theme.orange, "·");
@@ -513,7 +522,7 @@ function renderFlyingDragonBurnFrame(
     lines.push(out);
   }
 
-  // Lower 6 rows (15..20): Shield slowly burning away right-to-left under downward dragon fire
+  // Lower 6 rows (12..17): Shield slowly burning away to reveal SENTINELX
   for (let logoIdx = 0; logoIdx < LOGO_ROWS.length; logoIdx++) {
     const rIdx = SKY_ROWS + logoIdx;
     const row = LOGO_ROWS[logoIdx]!;
@@ -533,14 +542,13 @@ function renderFlyingDragonBurnFrame(
 
     for (let col = 2; col < totalCols; col++) {
       const jagged = (logoIdx * 5 + col * 3 + Math.floor(frameIdx / 2)) % 4;
-      const burnEdge = baseBurnRight + logoIdx * 2 + jagged;
-      const burnDepth = col - burnEdge; // negative = unburned left, positive = burned right!
+      const burnDepth = baseBurnFront - logoIdx * 2 - jagged - col;
       const flame = isFlameCell(rIdx, col);
 
       if (flame.hit && burnDepth < 2) {
         const seed = col * 5 + rIdx * 13 + frameIdx * 3;
         pushStyled(
-          flame.dist <= 9.5 ? `${theme.yellow}${theme.bold}` : theme.orange,
+          flame.dist <= 8.0 ? `${theme.yellow}${theme.bold}` : theme.orange,
           FIRE_CHARS_MID[seed % FIRE_CHARS_MID.length]!,
         );
         continue;
@@ -584,21 +592,21 @@ function renderFlyingDragonBurnFrame(
     lines.push(out);
   }
 
-  // Row 21: scorch progress rule (burning right->left)
-  const scorchBoundary = Math.max(0, Math.min(68, baseBurnRight - 2));
+  // Row 18: scorch progress bar
+  const scorchEnd = Math.max(0, Math.min(68, baseBurnFront - 2));
   let ruleOut = "  ";
   for (let i = 0; i < 68; i++) {
-    if (i > scorchBoundary + 3) {
+    if (i < scorchEnd - 3) {
       ruleOut += `${theme.gray}─`;
-    } else if (i >= scorchBoundary - 2 && scorchBoundary > 0) {
-      ruleOut += i >= scorchBoundary ? `${theme.yellow}═` : `${theme.orange}~`;
+    } else if (i <= scorchEnd + 2 && scorchEnd < 68) {
+      ruleOut += i <= scorchEnd ? `${theme.yellow}═` : `${theme.orange}~`;
     } else {
       ruleOut += `${theme.gray}·`;
     }
   }
   lines.push(`${ruleOut}${theme.reset}`);
 
-  // Row 22: status
+  // Row 19: status
   const progress = frameIdx / Math.max(1, totalFrames - 1);
   const stageText =
     DRAGON_STAGES[
@@ -618,7 +626,7 @@ function renderDockNearXFrame(
   showSideDragon: boolean,
   theme: AnsiTheme,
 ): string[] {
-  const canvasHeight = SKY_ROWS + finalLines.length; // 15 + 8 = 23
+  const canvasHeight = SKY_ROWS + finalLines.length; // 12 + 8 = 20
   const progress = totalSteps <= 1 ? 1 : step / (totalSteps - 1);
   const topOffset = Math.round((1 - progress) * SKY_ROWS);
   const pulseCenter = Math.round(progress * (totalCols + 10)) - 5;
@@ -630,7 +638,7 @@ function renderDockNearXFrame(
 
   const sideRevealCols =
     showSideDragon && progress >= 0.4
-      ? Math.round(((progress - 0.4) / 0.6) * 20)
+      ? Math.round(((progress - 0.4) / 0.6) * 22)
       : 0;
 
   for (let rIdx = 0; rIdx < LOGO_ROWS.length; rIdx++) {
@@ -671,7 +679,7 @@ function renderDockNearXFrame(
     const sideRow = DRAGON_BADGE_ROWS[rIdx];
     if (sideRow && sideRevealCols > 0) {
       const partial = sideRow.slice(0, sideRevealCols);
-      line += ` ${styleDragonString(partial, rIdx, DRAGON_BADGE_ROWS.length, theme, progress < 0.85)}`;
+      line += ` ${styleDragonString(partial, rIdx, 22, DRAGON_BADGE_ROWS.length, theme, progress < 0.85)}`;
     }
     out.push(line);
   }
@@ -706,14 +714,14 @@ export async function animateLogoReveal(
     typeof process.stdout?.rows === "number" && process.stdout.rows > 0
       ? process.stdout.rows
       : 28;
-  if (!enabled || !theme.enabled || cols < 74 || rows < 24) {
+  if (!enabled || !theme.enabled || cols < 74 || rows < 21) {
     stdout(finalBanner);
     return;
   }
 
-  const showSideDragon = cols >= 92;
+  const showSideDragon = cols >= 93;
   const totalCols = LOGO_ROWS[0]!.left.length + LOGO_ROWS[0]!.x.length;
-  const canvasHeight = SKY_ROWS + finalLines.length; // 23 rows fixed
+  const canvasHeight = SKY_ROWS + finalLines.length; // 20 rows fixed
   const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
   const writeFrame = (lines: readonly string[], isFirst: boolean) => {
     const prefix = isFirst ? "" : `\x1b[${lines.length}A\r`;
@@ -723,8 +731,8 @@ export async function animateLogoReveal(
 
   process.stdout.write("\x1b[?25l");
   try {
-    // Stage 1: Iconic Whitespace Dragon flies across sky breathing downward fire onto cover, burns slowly, disappears
-    const dragonTotalFrames = 38;
+    // Stage 1: Braille winged dragon flaps across sky breathing downward fire onto cover, burns slowly, flies off right
+    const dragonTotalFrames = 37;
     for (let f = 0; f < dragonTotalFrames; f++) {
       writeFrame(
         renderFlyingDragonBurnFrame(f, dragonTotalFrames, totalCols, theme),
