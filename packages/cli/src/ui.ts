@@ -104,12 +104,12 @@ export function renderLogoBanner(version: string, theme: AnsiTheme): string {
   const boxLine = (content: string) => `│ ${content.padEnd(innerWidth)} │`;
   const banner = [
     { text: `╭── SENTINELX ${"─".repeat(innerWidth - 11)}╮`, kind: "frame" },
-    { text: boxLine("███████╗███████╗███╗   ██╗████████╗██╗███╗   ██╗███████╗██╗        /\\ "), kind: "g1" },
-    { text: boxLine("██╔════╝██╔════╝████╗  ██║╚══██╔══╝██║████╗  ██║██╔════╝██║       /◈ \\"), kind: "g1" },
-    { text: boxLine("███████╗█████╗  ██╔██╗ ██║   ██║   ██║██╔██╗ ██║█████╗  ██║     │ SX │"), kind: "g2" },
-    { text: boxLine("╚════██║██╔══╝  ██║╚██╗██║   ██║   ██║██║╚██╗██║██╔══╝  ██║      \\  / "), kind: "g3" },
-    { text: boxLine("███████║███████╗██║ ╚████║   ██║   ██║██║ ╚████║███████╗███████╗  \\/  "), kind: "g3" },
-    { text: boxLine("╚══════╝╚══════╝╚═╝  ╚═══╝   ╚═╝   ╚═╝╚═╝  ╚═══╝╚══════╝╚══════╝      "), kind: "g4" },
+    { text: boxLine("███████╗███████╗███╗   ██╗████████╗██╗███╗   ██╗███████╗██╗      ▄███▄"), kind: "g1" },
+    { text: boxLine("██╔════╝██╔════╝████╗  ██║╚══██╔══╝██║████╗  ██║██╔════╝██║      █▀◈▀█"), kind: "g1" },
+    { text: boxLine("███████╗█████╗  ██╔██╗ ██║   ██║   ██║██╔██╗ ██║█████╗  ██║      █─╬─█"), kind: "g2" },
+    { text: boxLine("╚════██║██╔══╝  ██║╚██╗██║   ██║   ██║██║╚██╗██║██╔══╝  ██║      ▀▄█▄▀"), kind: "g3" },
+    { text: boxLine("███████║███████╗██║ ╚████║   ██║   ██║██║ ╚████║███████╗███████╗  ▀█▀ "), kind: "g3" },
+    { text: boxLine("╚══════╝╚══════╝╚═╝  ╚═══╝   ╚═╝   ╚═╝╚═╝  ╚═══╝╚══════╝╚══════╝   ▼  "), kind: "g4" },
     { text: boxLine("██╗  ██╗   Offline AI code & config scanner"), kind: "g4" },
     { text: boxLine("╚██╗██╔╝   19 static + local ONNX ML checks"), kind: "g5" },
     { text: boxLine(" ╚███╔╝    Zero network · Safe undo · Live watch"), kind: "g5" },
@@ -310,7 +310,7 @@ export async function runWithAsciiAnimation<T>(
   preset: AnimationPreset = "scan",
 ): Promise<T> {
   if (!enabled) {
-    return work(() => {});
+    return work(() => { });
   }
 
   let tick = 0;
